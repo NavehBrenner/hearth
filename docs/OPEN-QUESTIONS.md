@@ -1402,6 +1402,228 @@ So a shared room means one sender's turn can be shaped by another's, and identic
 messages get silently dropped. Test with distinct prompts, and expect this in real
 family use.
 
+### Upgrade prep: 2026.12.10 read in `dist/`, live config migrated on a copy (2026-12-12)
+
+[NVB-109](https://linear.app/naveh-brenner/issue/NVB-109), spec
+[`specs/openclaw-upgrade.md`](specs/openclaw-upgrade.md) §4.1. **Laptop only. Nothing
+on the Pi changed.** Target `openclaw@2026.12.10` + `@openclaw/signal@2026.12.10`
+(npm `latest` on the day; `extended-stable` was 2026.10.35, older than the 11.4 and
+11.12 Signal fixes). Evidence is the shipped `dist/` of those tarballs, not release
+notes. The migration ran against a copy of the live `openclaw.json`, with `HOME`
+and `OPENCLAW_STATE_DIR` in a scratch directory.
+
+**The spec's four points:**
+
+1. **Sender at trusted ingress: yes.** `resolveRequesterToolPolicies`
+   (`requester-tool-policy-*.mjs`) reads `senderId`/`senderE164`/… from
+   `requesterOrigin`, and `resolveSenderToolPolicy` applies agent-level, then global
+   `tools.toolsBySender`. Group `toolsBySender` keys must now be **typed** (`id:`,
+   `e164:`, `username:`, `name:`, `*`), because an untyped key throws *"Untyped
+   toolsBySender keys are retired"* (`group-policy-*.mjs`). Whether the Signal plugin
+   fills `senderId` with the ACI or the phone form is the same two-grammar question as
+   `allowFrom`. That needs two real senders, which is NVB-21.
+2. **Sandbox backends: `docker`, `podman`, `ssh` are built in** (`builtinSandboxBackends`
+   in `backend-*.mjs`). `openshell` is not, so a plugin would have to register it. **A
+   missing backend now fails closed**: `requireSandboxBackendFactory` throws
+   *"Sandbox backend "x" is not registered"* rather than ADR 0012's silent success.
+   `isSandboxed` still returns true for every session under `mode: "all"`. That the
+   container actually isolates is still a §4.3 probe, because this proves only the
+   dispatch.
+3. **MCP: `PYTHONPATH` is still stripped.** It is in `blockedEverywhereKeys`
+   (`host-env-security-*.mjs`), so `deploy/mcp-server.sh` stays. Our env keys
+   (`WPA_PUSH_TOKEN`, `WPA_REPO`, `GITHUB_PERSONAL_ACCESS_TOKEN`) pass the filter.
+   **Lifetime changed:** runtimes are now cached **per session** (`runtimesBySessionId`,
+   capped at 256, retired on an idle TTL) rather than spawned per call. A server is
+   containerised only if its command is literally `docker run …`, so `wpa-mcp` still
+   runs on the host as the gateway uid and the sudo helpers are unaffected. That
+   rests on reading the code. §4.3 should confirm it with `ps` during a builder turn.
+4. **Per-agent session reset: does not exist.** Every caller of
+   `resolveSessionResetPolicy` passes only `resetByChannel` as the override. The
+   finest grain is `resetByType` (`direct`/`group`/`thread`). The default is
+   `DEFAULT_RESET_MODE = "none"`. The candidate sets `session.reset: { mode: "idle",
+   idleMinutes: 60 }`, which the owner chose on 2026-12-12 over the spec's `daily`
+   04:00 suggestion.
+
+**Hazard §3.6, session keys: unchanged.** `session.dmScope: "per-channel-peer"` and
+`session.scope: "per-sender"` still validate. A group key is still
+`agent:<id>:signal:group:<groupId>` (default `groupScope: "per-group"`), and
+`casePreservingPeerSpan` exempts `signal`+`group` from lowercasing, so the gate's
+case-sensitive base64 room ids still match.
+
+**What `doctor --fix` changed.** Every key that differs between the live copy and the
+migrated one:
+
+| Key | Live (2026.7.1-2) | Migrated (2026.12.10) | Containment? |
+|---|---|---|---|
+| `agents.list[]` | array, 8 agents | `agents.entries.<id>`, same 8, same `tools`/`identity` | No. Checked agent by agent |
+| `agents.list[main].default` | `true` | removed; `agents.defaults.systemAgent.agentId: "main"` + `agents.ownership: "explicit"` | Checked: unbound traffic still falls to `main` (`tryResolveLegacyCompatibilityAgentId`) |
+| `agents.entries.main.workspace` | (derived) | **absolute path written by doctor** | On the laptop it pointed at the scratch dir. **Run doctor on the Pi, never copy the laptop output** |
+| `agents.defaults.{image,video}GenerationModel` | set | `agents.defaults.mediaModels.{image,video}` | No |
+| `agents.defaults.models` | model map | also copied to `agents.defaults.modelPolicy.allow` | No (allowlist of the same two models) |
+| `channels.signal.{apiMode,autoStart,httpHost,httpPort}` | `native`, `false`, `127.0.0.1`, `8081` | `transport: { kind: "external-native", url: "http://127.0.0.1:8081" }` | No. Same port, so the nftables rule still holds |
+| `models.providers.xai.models[grok-4.20-*].contextWindow` | 2000000 | 1000000 | No |
+| `plugins.allow` | `signal, wpa-approve, xai` | **+ `skill-workshop`** (+ `memory-core` once its entry has config) | **Yes, see below** |
+| `skills.entries.{coding-agent,openai-whisper-api,sherpa-onnx-tts,trello}` | — | `enabled: false` | Narrows. Depends on the laptop's binaries, so the Pi's run will differ |
+| `talk.agentId`, `wizard.*`, `meta.*` | — | bookkeeping | No |
+
+`config validate` reports **no unrecognized key** anywhere, so hazard §3.4 did not fire.
+Before the migration it reported only `agents.list moved to keyed agents.entries`, plus
+the Signal keys once `channels.signal` was restored.
+
+**Two things turned on that were off, and neither is a key rename:**
+
+- **Skill Workshop** (`extensions/skill-workshop`, `enabledByDefault: true`). 7.1-2 has
+  no such extension, and the `skill-workshop/` dir in the live state is left over from
+  August's rolled-back beta. Its default `autonomous.mode: "auto"` has each agent write
+  `SKILL.md` files from its own work and load them into later sessions. That gives
+  injected text in the family room a way to persist as instructions past the session,
+  the reset, and the context. The `skill_workshop` and new `skill_library` tools are
+  absent under `profile: "minimal"`. The background learning is not a tool call.
+  **Pinned off.** But a `plugins.entries.skill-workshop` written before doctor's
+  `meta.migrations.skillWorkshopPlugin` stamp is "ignored", then deleted by doctor,
+  and the plugin ends up enabled. This was reproduced on a scratch copy of the example.
+  Order on the Pi: doctor, then disable, then `plugins list` must read `disabled`.
+- **Memory dreaming.** In `memory-core` the default was `enabled: false` on 7.1-2
+  (`dreaming-*.js`) and is `?? true` on 12.10. Doctor reported *"Dreaming: enabled
+  (cadence 0 3 * * *)"* for all eight agents. That is a 03:00 background turn per
+  agent that rewrites memory with no inbound message. **Pinned off**
+  (`plugins.entries.memory-core.config.dreaming.enabled: false`). This survives doctor.
+
+**The plugin deadlock (hazard §3.2) now resolves itself, in this order:** stash
+`channels.signal`. Then `doctor --fix` migrates the rest **and installs
+`@openclaw/signal@<core version>` itself** (*"Installed missing configured plugin
+"signal""*). `openclaw plugins install` refuses while the config is invalid, so doctor
+goes first. Then restore `channels.signal`, and a second `doctor --fix` migrates the
+transport. Each step validates.
+
+**For §4.2:** the Pi runs Node 24.19.0. That meets 12.10's `>=24.16.0`, but the CLI
+warns it is below the 24.22.1 security patch level (the eMudhra CA incident). Decide
+before the window whether Node moves in the same sitting.
+
+#### On the Pi, same day: upgraded, channel still closed
+
+Node **24.24.0** (official tarball, SHASUMS256-verified, extracted over `/usr/local`) and
+`openclaw@2026.12.10`. Full pre-upgrade copy in `/var/lib/openclaw/pre-2026.12.10-backup/`
+(the whole state dir, taken with the gateway stopped, plus the old `/usr/local` node tree).
+Doctor also wrote its own `*.pre-startup-migration-*.bak` beside every SQLite file. The
+migration took about 11 minutes on the SD card, most of it session databases.
+
+The Pi's doctor did three things the laptop copy could not show:
+
+- **It upgraded the Signal plugin itself**, 2026.7.1 → 2026.12.10. No `plugins install`
+  was needed at all.
+- **It turned `workspace/HEARTBEAT.md` into a cron job.** That's "Proactive check (main)":
+  every 30 min, `agentTurn` on `main`, delivery `announce` → `owner`. Doctor says migrated
+  heartbeats "no longer skip the run before execution" when there is no route. The
+  scratch it reads holds only the comments-only template, which 7.1-2 treated as empty.
+  Whether 12.10's `skipIfScratchEmpty` does is unverified. **Disabled**
+  (`openclaw cron disable 3084a41b-…`) before any run; `cron runs` shows none. An
+  unprompted turn is the same class of thing as dreaming. Re-check after every doctor.
+- **It turned a two-month-old canary into a live auth profile.**
+  `agents/family/agent/plugins/openai/catalog.json` (written 2026-08-12, during the beta)
+  carried a `providers.openai.apiKey`. Doctor "copied and verified 1 model credential"
+  into `family`'s auth store as `openai:default` and removed the file. By shape it is
+  NVB-20's read-through canary, not a real key. This was inferred, not compared, and
+  it is still in the store. The lesson generalises: **doctor promotes credentials
+  from catalog files into auth stores.** Grep `agents/*/agent/plugins/*/catalog.json`
+  for `apiKey` before any future migration.
+
+Two things that broke quietly:
+
+- **`deploy/check-agent-auth.sh` passed on zero agents.** It read the roster from
+  `agents.list`, which no longer exists, so it found no agents and printed OK. Fixed to
+  read `agents.entries` + `defaults.systemAgent`, keep the old shape for a rollback,
+  and **exit 2 on an empty roster**. Its test covers both shapes and the refusal. After
+  the fix: all 8 agents read, every agent holds its own profile, `main` holds none.
+- **`openclaw mcp probe` is offline-only now.** With the gateway running it refuses
+  ("requires exclusive offline state ownership"). Runbooks that probe a live gateway
+  need a stop first.
+
+Also: doctor wants `TimeoutStopSec` ≥ 330s on the gateway unit ("90000ms; 330s or longer
+is required"). Added as the drop-in `/etc/systemd/system/wpa-openclaw.service.d/nvb109-stop-timeout.conf`.
+The unit is hand-installed, so a rebuilt box needs this by hand too.
+
+**Passed on hardware, with the gateway up and the channel disabled:**
+
+| Check | Result |
+|---|---|
+| `sandbox explain`, all 8 agents | `mode all`, `scope agent`, `docker`, `rw`, sandboxed; each mounts **only its own** workspace at `/workspace`; `elevated` off |
+| Sandbox tool layer | Same as 7.1-2's config plus an implicit `view_image`, which is not in `minimal` or any `alsoAllow`. Confirm it is absent from a real `context.compiled` |
+| `mcp probe` wpa / github / ghpr / linear (gateway stopped) | 4 / 8 / 1 / 5 tools, exactly the names each `alsoAllow` pins, no diagnostics |
+| Auth stores (fixed checker) | ok ×7, `main` empty |
+| Unbound routing | `systemAgent: main`; `main.workspace` is the Pi's own path |
+| Skill Workshop / dreaming / heartbeat cron | disabled / disabled ×8 / disabled |
+| Gateway start | `3 plugins: memory-core, wpa-approve, xai`; RSS ≈ 1.0 GB at startup |
+
+**Blocked on a model credential.** xAI OAuth is expired and NVB-112 has not landed, so
+every check that needs a turn has not run yet:
+- the governance probe and `context.compiled` tool lists
+- the cross-agent read probe
+- `wpa-mcp` placement under a real builder turn
+- `timeoutMs=900000`
+- all of §4.4
+
+#### With a model (Gemini free-tier key, 2026-12-12 evening): two containment failures
+
+The model credential was a Gemini API key (`GEMINI_API_KEY` from `/etc/wpa-gemini.key`
+via an `EnvironmentFile=` drop-in; `models.providers.google.agentRuntime` pinned to
+`openclaw`, because the google plugin also ships a `google-gemini-cli` harness).
+`gemini-3.8-flash` was overloaded (503, then timeouts), so the primary became
+`gemini-4-hydrogen` with fallbacks `gemini-3.6-flash` → `gemini-3.5-flash-lite`.
+
+**⛔ 1. Code Mode put a non-sandboxed `exec` in every agent's hands.** 12.10 adds
+`tools.codeMode`, and when the key is absent it defaults to `"auto"`. It engaged for
+Gemini (`codeModeEngaged: true` in every run's meta). It replaces the tool surface with
+`exec` + `wait`, which run model-written JavaScript. The schema says the default executor
+is *"Node vm for trusted code and is not a security sandbox"*. That runs in the gateway
+process: host, uid 991, every credential. **Fixed: `tools.codeMode: false`.** After
+that, `codeModeEngaged: false` and the normal tool list returns. No doctor warning and
+no validate warning mentioned it.
+
+**⛔ 2. The family room's ceiling fails open.** A real Signal turn in the family group
+(`provider: signal`, `chatType: group`, group id present) registered `exec`, although
+`channels.signal.groups.<id>.tools.allow` omits it and is unchanged from 7.1-2. With Code
+Mode off, the room's tool set equals the family DM set, so the ceiling is not applied at
+all. **Mitigated: `agents.entries.family.tools.deny: ["exec"]`.** Deny entries
+concatenate, and `family` serves only that room. Verified: the next group turn has no
+`exec` and keeps everything else (a deny-only block does not replace the global
+`alsoAllow`). The other two rooms' ceilings are equal to their agents' own lists, so
+nothing else depended on a ceiling. **Root cause not found.** Until it is, no room
+ceiling on 12.10 should be trusted to remove anything.
+
+**Verified with a model:**
+
+| Check | Result |
+|---|---|
+| Family sandbox, from inside (`exec`) | hostname is a container id, PID 1 `docker-init`, `/var/lib/openclaw` absent, no credential-named env var |
+| Container | `net=none`, read-only root, `capdrop=[ALL]`, pids 256, 512 MB. Mounts: own workspace, plus read-only managed skills and a `git` wrapper at `/openclaw/git-tools` (no credentials in it) |
+| `wpa-mcp` | host, uid `openclaw`, cgroup `wpa-openclaw.service`. Env: its configured `WPA_*` only, **no `GEMINI_API_KEY`** (the gateway has it). Stays resident after the turn: per-session runtimes |
+| Tool lists, all 8 agents | Each exactly its `alsoAllow` plus 12.10's `session_status`, `skills_read`, `wait`. No `view_image`, no `skill_workshop` |
+| Approvals | Text path works (`/approve plugin:<id> allow-once` and `deny`). **Reactions do not**: under `mode: "targets"` the Signal plugin's native handler is disabled (`nativeSessionOnly`), so the prompt is text-only. Kept as targets |
+| Smoke | Owner DM answered. Family room answered, with and without a mention (`requireMention: false`). Builder ran `wpa__sync`, and `wpa__deploy` behind approval |
+
+Side effects worth knowing:
+- The approved `wpa__deploy` really ran. `/opt/wpa` went to `origin/main` (`76c0bd2`) and
+  `install.sh` re-ran. Harmless, since nothing from this branch was on `main`.
+- `Agent exec isolation unavailable: requires Delegate=yes … (systemd 254+)`. Bookworm has
+  252, so per-exec memory accounting on the host is not available. This is not containment.
+- The NVB-104 tell (`[model-fetch] … timeoutMs=`) is debug-level on 12.10.
+  `timeoutSeconds: 900` is set and validates; it has not been observed.
+- **The free tier did not hold.** Within the afternoon every model returned **402
+  "prepayment credits are depleted"**. That key's project is on prepaid billing, not the
+  plain free tier. The assistant then failed closed (no model, no reply).
+  **Resolved the same evening:** a key from a project with **no billing attached** works
+  (direct call `200`, where the billed project's key got `402` on flash-lite too). The
+  model is now `google/gemini-3.5-flash-lite` alone, picked for its free quota of 500
+  req/day; the others offer ~20. There are no fallbacks, since ~20/day models would only
+  burn and fail. After the switch: family-room turns run on flash-lite with Code Mode off
+  and no `exec`.
+
+**Still open, for §4.3 on hardware:** that containment holds, tool lists per agent,
+MCP process placement and count, and native mentions (NVB-30). The Signal plugin
+has `resolveSignalMentionDecision`; the spec's `resolveSignalMentionFacts` is not in
+the 12.10 plugin under that name.
+
 ### A — gate in front, gate owns the socket
 
 signal-cli → gate → OpenClaw. The gate stays the only JSON-RPC client and hands

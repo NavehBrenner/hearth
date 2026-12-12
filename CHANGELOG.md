@@ -11,6 +11,48 @@ several of them are the kind of thing that costs an evening to rediscover.
 
 ## [Unreleased]
 
+### Changed — the example config is the OpenClaw 2026.12.10 shape (NVB-109 prep)
+
+`config/openclaw.example.json5` now validates against **2026.12.10** with no
+unrecognized keys: `agents.entries` instead of `agents.list`, the Signal `transport`
+object, `agents.defaults.mediaModels`, and `systemAgent` + `ownership: "explicit"`
+in place of `default: true`. The Pi is **not upgraded yet**. This is §4.1 of
+[the upgrade spec](docs/specs/openclaw-upgrade.md), done on a laptop copy of the live
+config.
+
+Three settings were added because 2026.12.10 changed a default:
+
+- **`session.reset: { mode: "idle", idleMinutes: 60 }`.** The default went from `daily`
+  to `none`, so without it a session would never end.
+- **Skill Workshop off.** It is new, enabled by default, and in `auto` mode it writes
+  skills from conversations into later sessions, which is a persistence path for
+  injected text. `doctor --fix` also *enables it and deletes an early off-switch*, so the
+  switch goes in after doctor.
+- **Memory dreaming off.** Its default flipped from off to on, which would mean a 03:00
+  background turn per agent.
+
+**On the Pi (2026-12-12): core and the Signal plugin are on 2026.12.10, and Node on
+24.24.0.** The Signal channel stays closed until the model-dependent probes run, which
+waits on NVB-112. Doctor on real data also turned the main workspace's `HEARTBEAT.md`
+into a 30-minute cron turn (disabled), and promoted an old canary API key from a catalog
+file into `family`'s auth store. **`check-agent-auth.sh` passed on zero agents** after the
+roster moved to `agents.entries`. It now reads both shapes and refuses an empty roster.
+
+**Two containment failures found on hardware the same evening, both silent:**
+- **Code Mode** (new, on by default) gave every agent a JavaScript `exec` that runs in the
+  gateway process outside the sandbox ("not a security sandbox", per its own schema).
+  Now `tools.codeMode: false`.
+- **The family room's tool ceiling is not applied on 2026.12.10**, so `exec` reached the
+  shared room. Mitigated with an agent-level `deny: ["exec"]` on `family`; the root cause
+  is open.
+
+Neither produced a doctor or validate warning. Signal approvals under `mode: "targets"`
+are text-only on 12.10 (`/approve …`); 👍/👎 needs session mode.
+
+None of the three would have surfaced as a validation error. The `dist/` evidence for
+each is in Q6, along with what turned out not to change: Signal group session keys stay
+case-preserved, and `PYTHONPATH` is still stripped from MCP servers.
+
 ### Changed — the project is called hearth
 
 `whatsapp-pi-agent` described the first spike, not the system: a Signal-controlled family

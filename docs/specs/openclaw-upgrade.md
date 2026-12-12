@@ -33,8 +33,8 @@ release notes (ADR 0012's rule):
 
 ## 2. Target version
 
-Whatever npm `latest` is on the day: `npm view openclaw dist-tags`. As of 2026-12-12 the
-newest release is 2026.12.8. Pin the exact version of core **and** `@openclaw/signal`, never a
+Whatever npm `latest` is on the day: `npm view openclaw dist-tags`. As of 2026-12-12 `latest` is
+**2026.12.10**, the chosen target (Q6). Pin the exact version of core **and** `@openclaw/signal`, never a
 range, never `@latest` at install time (ADR 0011 rule 1: upgrades are deliberate).
 
 Read the shipped `dist/` of the chosen tag for the four things this project depends on.
@@ -90,9 +90,15 @@ assistant is down for about an hour.
 
 - [ ] Stop `wpa-openclaw.service` (and `wpa-gate`, so nothing queues against a half-upgraded gateway).
 - [ ] Snapshot the SQLite files (§3.1) and `openclaw.json` to `~/.openclaw/pre-<tag>-backup/`.
-- [ ] Stash `channels.signal`. Install core and `@openclaw/signal` at the pinned tag. Restore
-      `channels.signal` in its migrated shape.
-- [ ] `openclaw doctor --fix`, then `openclaw config validate`. Investigate every unrecognized key (§3.4).
+- [ ] Stash `channels.signal`. Install core at the pinned tag, then `openclaw doctor --fix`. Doctor
+      installs `@openclaw/signal` at the core's version itself. `plugins install` refuses while the
+      config is invalid, so doctor goes first (Q6, 2026-12-12). Check `plugins list` shows signal 2026.12.10.
+- [ ] Restore `channels.signal`, then `openclaw doctor --fix` again (migrates `transport`), then
+      `openclaw config validate`. Investigate every unrecognized key (§3.4).
+- [ ] **After** doctor: add `session.reset`, set `plugins.entries.skill-workshop.enabled: false`, remove
+      it from `plugins.allow`, and set `plugins.entries.memory-core.config.dreaming.enabled: false`.
+      Doctor deletes a Skill Workshop entry it has not stamped yet, so the order matters. Re-run doctor
+      once and confirm `plugins list` still reads `disabled` and doctor reports "Dreaming: disabled".
 
 ### 4.3 Verify before the channel opens
 
@@ -107,6 +113,10 @@ Start the gateway **with the Signal channel disabled**, then run each check from
 - [ ] `openclaw mcp probe` for `wpa` and `github` from inside the unit. Every agent sees only its own servers (ADR 0013).
 - [ ] Provider timeout still `timeoutMs=900000` in the model-fetch log (NVB-104).
 - [ ] The `main` auth store refill behaviour (ADR 0013, Q7) is unchanged or better. Note which.
+- [ ] Unbound traffic still lands on `main`: `agents.defaults.systemAgent.agentId` is `main` and
+      `agents.entries.main.workspace` is the Pi's path, not a laptop path.
+- [ ] `wpa-mcp` runs on the host as uid 991 (`ps -o user,cmd` during a builder turn), and count the
+      resident MCP children. 12.10 keeps one runtime per session.
 
 ### 4.4 Open the channel
 
