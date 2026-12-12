@@ -11,6 +11,31 @@ several of them are the kind of thing that costs an evening to rediscover.
 
 ## [Unreleased]
 
+### Added — the family room can drive the projector (NVB-110, pi-cinema)
+
+The `family` agent has five `cinema__*` tools (search, streams, play, seek,
+subtitles) from pi-cinema's `cinema-mcp`, a new `mcp.servers.cinema`. This is the
+owner-approved shape: the tools sit on the existing family agent, not the dedicated
+`cinema` agent and room NVB-110 first described. There's no approval step, because an
+injection can start or seek a film but can't pick a recipient or move data.
+
+What it took on the box, outside the repo. All of it is hand-installed, so a rebuilt Pi
+needs it again:
+- group `pi-cinema` holding `navehbrenner` and `openclaw`;
+- `/etc/tmpfiles.d/pi-cinema.conf` for `/run/pi-cinema`, because the gateway's
+  `ProtectHome=yes` hides `/run/user`;
+- a root-owned `/opt/pi-cinema` pinned at `cd6f328`. The gateway executes it as the uid
+  holding every credential, so the login user must not be able to write it.
+
+**The one thing to keep true:** `/run/pi-cinema` holds `control.sock` only. cinemad's
+mpv IPC socket can run programs as its user (who has sudo), so it moved to that user's
+0700 runtime dir before the gateway joined the group.
+
+Verified: `cinema__search` works end to end from a family-room session, `cinema-mcp`
+runs as `openclaw` in the gateway cgroup with no credentials in its env, and no other
+agent gained the tools. `play`/`seek`/`subtitles` wait on the streams addon, which is
+erratic (pi-cinema #26).
+
 ### Changed — the example config is the OpenClaw 2026.12.10 shape (NVB-109 prep)
 
 `config/openclaw.example.json5` now validates against **2026.12.10** with no
