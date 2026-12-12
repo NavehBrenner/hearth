@@ -1,7 +1,13 @@
 // Copy to ~/.openclaw/openclaw.json on the Pi and fill in the uuids.
 //
-// VALIDATED against `openclaw config schema` (OpenClaw 2026.7.1-2, re-checked
-// 2026-08-14 for the ADR 0012 runtime switch) with `openclaw config validate`.
+// VALIDATED against `openclaw config schema` (OpenClaw 2026.12.10 +
+// @openclaw/signal 2026.12.10, 2026-12-12, NVB-109) with `openclaw config validate`.
+// Before that: 2026.7.1-2, last re-checked 2026-08-14 for the ADR 0012 runtime switch.
+//
+// ⚠️ ON 2026.12.10 `doctor --fix` IS PART OF THE UPGRADE, NOT A TIDY-UP. It rewrites
+// agents.list -> agents.entries, the Signal transport, and the media model keys —
+// and it also turns two things ON that were off on 2026.7.1-2 (Skill Workshop,
+// memory dreaming). Both are pinned off below; see docs/OPEN-QUESTIONS.md Q6.
 // Do not hand-edit a key you have not seen in the schema —
 // the prose docs are stale in at least three places and were wrong here before this
 // file was checked (NVB-20 phase 0.1). To re-check after an OpenClaw upgrade:
@@ -27,11 +33,11 @@
       account: "+441234567890", // the assistant's own dedicated number (ADR 0004)
 
       // --- transport ------------------------------------------------------
-      // There is no `transport` object. The docs describe "managed-native" /
-      // "external-native" / "container"; the schema spells that as apiMode plus
-      // autoStart plus the http* keys. apiMode is "auto" | "native" | "container".
+      // On 2026.12.10 this IS a `transport` object. 2026.7.1-2 spelled the same
+      // choice as flat apiMode/autoStart/httpHost/httpPort; doctor migrates
+      // `apiMode:"native", autoStart:false` + host/port to exactly what is below.
       //
-      // WHY native + autoStart:false — signal-cli stays under our own systemd unit
+      // WHY external-native (was native + autoStart:false) — signal-cli stays under our own systemd unit
       // with --no-receive-stdout, --scrub-log and UMask=0007 (runbook 03). Letting
       // OpenClaw start its own daemon would lose those flags — message bodies into
       // journald, which is a standing invariant and not a preference — and
@@ -42,8 +48,6 @@
       //
       // It also brings its own uid, and since NVB-27 the daemon's uid is load-bearing
       // (it must be the gateway's, to read generated attachments).
-      apiMode: "native",
-      autoStart: false,
       // The daemon's JSON-RPC over HTTP, which is the only transport this plugin
       // speaks — wpa-gate uses the unix socket on the same daemon instead.
       //
@@ -52,8 +56,7 @@
       // assistant and read the inbound stream. `wpa-signal-firewall.service` now
       // limits it to uid 0 and the gateway. If this port ever moves, that rule
       // moves with it in the same commit.
-      httpHost: "127.0.0.1",
-      httpPort: 8081,
+      transport: { kind: "external-native", url: "http://127.0.0.1:8081" },
 
       // --- who may talk to it ----------------------------------------------
       // WHY allowlist, not the "pairing" default (confirmed as the default in the
@@ -250,6 +253,12 @@
           // change has NOT been re-verified on hardware. Do not add one on the
           // strength of this comment alone.
           //
+          // 2026.12.10 (read in dist, NVB-109): `resolveRequesterToolPolicies` takes
+          // the sender from `requesterOrigin` — trusted ingress — and applies agent-
+          // and global-level `toolsBySender` too. Keys must now be TYPED
+          // (`id:` / `e164:` / `username:` / `name:` / `*`): an untyped key throws
+          // "Untyped toolsBySender keys are retired". Verifying it is NVB-21.
+          //
           // The original finding (2026-08-12, by instrumenting
           // matchToolsBySenderPolicy): it resolves on the dispatch path, but a
           // CLI-backed agent is served over the MCP loopback, whose context is
@@ -420,6 +429,21 @@
     // session. ADR 0010 rule 1 — an agent session may not span conversations.
     dmScope: "per-channel-peer",
     scope: "per-sender",
+
+    // WHY explicit: the default changed from `daily` (04:00) on 2026.7.1-2 to `none`
+    // on 2026.12.10 (`DEFAULT_RESET_MODE` in dist), so without this line a session
+    // would never end — one context growing forever, and tool policy, which binds
+    // at session creation, never re-read.
+    //
+    // WHY idle, not daily: a conversation an hour cold is a new conversation. It
+    // also bounds how long injected text stays in a context (memory files persist
+    // regardless — this is the context, not the workspace). Measured from the last
+    // interaction, not the session start.
+    //
+    // GLOBAL ONLY. There is no per-agent reset on 2026.12.10 — every caller passes
+    // `resetByChannel` as the only override; `resetByType` (direct/group/thread)
+    // is the finest grain. pi-cinema's Q3 is answered "no".
+    reset: { mode: "idle", idleMinutes: 60 },
   },
 
   // -------------------------------------------------------------------------
@@ -448,7 +472,7 @@
   //
   // EVERY AGENT NEEDS ITS OWN LOGIN. Credential read-through is two-tier — local
   // agentDir, then the default agent's store — and `main` is deliberately empty
-  // (see agents.list below), so there is nothing to inherit. If one subscription
+  // (see agents.entries below), so there is nothing to inherit. If one subscription
   // refuses several device-code logins, the narrow fix is to let `main` hold THE
   // MODEL CREDENTIAL ONLY: every agent needs inference, a shared subscription
   // under a provider-side cap is already accepted, and tool credentials — the part
@@ -529,8 +553,19 @@
       // Media generation, on the same xAI OAuth as everything else. Model ids read
       // out of dist; naming them is not optional — the tools only REGISTER when a
       // model resolves, and an unregistered tool is absent with no log line saying so.
-      imageGenerationModel: { primary: "xai/grok-imagine-image" },
-      videoGenerationModel: { primary: "xai/grok-imagine-video" },
+      //
+      // 2026.12.10 moved these from imageGenerationModel / videoGenerationModel
+      // (doctor migrates them).
+      mediaModels: {
+        image: { primary: "xai/grok-imagine-image" },
+        video: { primary: "xai/grok-imagine-video" },
+      },
+
+      // Where traffic no binding claims lands. On 2026.7.1-2 that was
+      // `agents.list[].default: true`; under `ownership: "explicit"` below it is
+      // this key (`tryResolveLegacyCompatibilityAgentId`). It MUST stay the agent
+      // that holds nothing — the fall-through is a fail-closed path only while it does.
+      systemAgent: { agentId: "main" },
 
       // ⚠️ THIS IS PART OF THE MEDIA SETTINGS, NOT A GENERAL TIMEOUT. Generation is
       // async and takes ~90s; the default run timeout cuts the completion run off
@@ -585,7 +620,9 @@
         // natives ran beside the gateway on the host regardless.
         mode: "all",
         scope: "agent", // one container per agent id (default, stated on purpose)
-        backend: "docker", // the only other registered backend is "ssh"
+        // Built in on 2026.12.10: docker, podman, ssh. An unregistered backend now
+        // THROWS ("Sandbox backend … is not registered") instead of looking fine.
+        backend: "docker",
 
         // MUST BE "rw". The three values are not shades of the same thing:
         //   none  (default) → tools see a THROWAWAY dir under ~/.openclaw/sandboxes,
@@ -663,11 +700,17 @@
         },
       },
     },
-    // It is `agents.list` (an array of objects each carrying `id`), NOT the
-    // `agents.entries` map the docs describe. `additionalProperties` is false on the
-    // agents node, so `entries` is rejected outright rather than ignored.
-    list: [
-      {
+    // WHY explicit: doctor stamps it when it migrates a multi-agent `agents.list`,
+    // and it is what makes `defaults.systemAgent` (above) the fall-through agent
+    // rather than whichever entry happens to be first.
+    ownership: "explicit",
+
+    // A map keyed by agent id since 2026.12.10. It was `agents.list`, an ARRAY of
+    // objects each carrying `id`, through 2026.7.1-2 — and `entries` was rejected
+    // outright there, just as `list` now fails validation with "agents.list moved
+    // to keyed agents.entries". `doctor --fix` migrates one to the other.
+    entries: {
+      main: {
         // THE DEFAULT AGENT HOLDS NOTHING. Auth stores have read-through
         // inheritance: an agent with no local profile resolves the default agent's
         // profiles at runtime, and there is no key to disable that. Keeping this one
@@ -680,12 +723,9 @@
         // missing. Emptying this store then emptied family's view of it. This is not
         // a tidiness rule; it is the only thing standing between the agents until
         // sandbox.mode above is real (NVB-14).
-        id: "main",
-        default: true,
         tools: { deny: ["*"] },
       },
-      {
-        id: "owner",
+      owner: {
         workspace: "~/.openclaw/workspaces/owner",
         // Credentials live in this agent's own agentDir. Never reuse an agentDir.
         //
@@ -696,8 +736,7 @@
         // is exactly what it did. Whatever generates agents must write that file.
         identity: { name: "Pi" },
       },
-      {
-        id: "family",
+      family: {
         workspace: "~/.openclaw/workspaces/family",
       },
 
@@ -720,8 +759,7 @@
       // validated, the room's tools.allow ceiling still listed them, and the
       // tool-policy log reports removals per layer without reporting that a layer
       // was overridden. Repeat the global names in every per-agent list.
-      // {
-      //   id: "qualety",
+      // qualety: {
       //   workspace: "~/.openclaw/workspaces/qualety",
       //   tools: {
       //     alsoAllow: [
@@ -777,8 +815,7 @@
       //
       // `image_generate`/`video_generate` are still absent, and still dropped by the
       // room ceiling rather than here.
-      // {
-      //   id: "builder",
+      // builder: {
       //   workspace: "~/.openclaw/workspaces/builder",
       //   tools: {
       //     alsoAllow: [
@@ -868,29 +905,25 @@
       // The live config carries two of these, and omits `workspace` because OpenClaw
       // derives `~/.openclaw/workspace-<id>` — which is what the box actually uses.
       // The explicit paths here are the documented shape, not the deployed one.
-      {
-        id: "alice",
+      alice: {
         workspace: "~/.openclaw/workspaces/alice",
         identity: { name: "Pi" },
       },
-      {
-        id: "bob",
+      bob: {
         workspace: "~/.openclaw/workspaces/bob",
         identity: { name: "Pi" },
       },
-      {
-        id: "carol",
+      carol: {
         workspace: "~/.openclaw/workspaces/carol",
         identity: { name: "Pi" },
       },
-      {
+      "owner-family": {
         // ADR 0010's mixed case: the owner's own session inside the shared room.
         // NOT expressible as a binding — bindings match per conversation, never per
         // sender — so this exists for the proxy to route to (ADR 0011 item 3).
-        id: "owner-family",
         workspace: "~/.openclaw/workspaces/owner-family",
       },
-    ],
+    },
   },
 
   // -------------------------------------------------------------------------
@@ -1203,10 +1236,39 @@
   // are stock plugins, which is why `xai` has to be listed. An unlisted plugin is
   // "present but blocked", and `plugins enable <id>` is the command that says so.
   plugins: {
-    allow: ["signal", "xai", "wpa-approve"],
+    // `memory-core` was already running on 2026.7.1-2 (`plugins list`: enabled) as
+    // the stock memory slot; 2026.12.10's doctor adds it here as soon as its entry
+    // carries config, which the dreaming switch below does. Listing it grants nothing.
+    allow: ["signal", "xai", "wpa-approve", "memory-core"],
     entries: {
       signal: { enabled: true },
       xai: { enabled: true }, // the model provider (ADR 0012)
+
+      // ⛔ OFF, AND DOCTOR TURNS IT ON. New since 2026.7.1-2 and `enabledByDefault`;
+      // `doctor --fix` also appends it to `allow` ("Skill Workshop ran outside the
+      // allowlist while it was built in"). Its default `autonomous.mode: "auto"`
+      // has each agent write SKILL.md files from its own conversations after
+      // "substantial work" and load them into later sessions — so text an injection
+      // planted in the family room would outlive the session, the idle reset, and the
+      // context, as instructions. The `skill_workshop` TOOL is already absent
+      // (`minimal` does not include it); the background learning is not a tool call
+      // and this is the only switch for it.
+      //
+      // ⚠️ THIS LINE IS DELETED BY THE FIRST `doctor --fix` THAT SEES IT. Until doctor
+      // has stamped `meta.migrations.skillWorkshopPlugin`, an entry here is "plugin
+      // policy written while Skill Workshop was built in" — validate says it is
+      // IGNORED, and doctor removes it and appends the plugin to `allow`, ending
+      // ENABLED (reproduced 2026-12-12 on a scratch copy of this file). Once stamped,
+      // it survives. So: doctor first, THEN set this and drop it from `allow`, then
+      // check `openclaw plugins list` reads `disabled`. Re-check after every doctor.
+      "skill-workshop": { enabled: false },
+
+      // ⛔ DREAMING OFF. Its default flipped: `enabled: false` on 2026.7.1-2
+      // (dreaming-*.js), `?? true` on 2026.12.10 — a background turn per agent at
+      // 03:00 that rewrites memory, with no inbound message behind it. An unprompted
+      // run that edits MEMORY.md is a new kind of turn for this box, and it should be
+      // a decision rather than an upgrade side effect.
+      "memory-core": { config: { dreaming: { enabled: false } } },
       // Ours. `enabled` is documented as "restart required", and it is: plugin code
       // is read at gateway startup, so an edited plugin keeps running the old copy
       // until wpa-openclaw is restarted.
@@ -1268,7 +1330,8 @@
       // so this entry's `env` holds no secret at all — which is exactly why it is
       // the right tool to prove the transport with.
       //
-      // ⚠️ `PYTHONPATH` IN THIS `env` IS SILENTLY DROPPED, and the server then fails
+      // ⚠️ `PYTHONPATH` IN THIS `env` IS SILENTLY DROPPED (still true on 2026.12.10:
+      // it is in host-env-security's `blockedEverywhereKeys`), and the server then fails
       // to start. OpenClaw strips it "for stdio startup safety" and logs that once at
       // debug volume; what `mcp probe` reports is
       //
@@ -1280,9 +1343,14 @@
       // Unit files are unaffected — wpa-reader.service and wpa-gate.service still set
       // PYTHONPATH directly, because systemd is not OpenClaw.
       //
-      // ⚠️ EXPECT ~1.15s AND ~62MB PER SPAWN on the Pi (measured). No MCP child is
-      // kept alive between turns, so `import mcp.server` is paid every time the tool
-      // is used. That is the price of the SDK and it was taken knowingly.
+      // ⚠️ EXPECT ~1.15s AND ~62MB PER SPAWN on the Pi (measured on 2026.7.1-2,
+      // where no MCP child was kept alive between turns). 2026.12.10 keeps one
+      // runtime PER SESSION (`runtimesBySessionId`, up to 256, retired on an idle
+      // TTL), so the spawn cost moves to a session's first call and a busy box holds
+      // several resident children. Measure on the Pi before trusting either number.
+      //
+      // Still stdio on the host: the stdio transport only containerises a server
+      // whose command is literally `docker run …`.
       wpa: {
         command: "/usr/local/bin/wpa-mcp",
         // WPA_REPO belongs here rather than in the wrapper: which checkout this

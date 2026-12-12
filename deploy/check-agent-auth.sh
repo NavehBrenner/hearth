@@ -59,18 +59,24 @@ MODEL_PROFILE_PREFIXES=${MODEL_PROFILE_PREFIXES:-xai: anthropic: openai: google-
 
 # ponytail: python3 for the JSON, not jq — jq is not installed on the Pi and this
 # script is the wrong place to discover that.
+# Both roster shapes: keyed `agents.entries` + `defaults.systemAgent` since OpenClaw
+# 2026.12.10, the `agents.list` array with `default: true` before it (and after a
+# rollback). Reading only the old one made this check pass on ZERO agents the day
+# of the upgrade (NVB-109) — hence the refusal below.
 default_agent=$(python3 -c '
 import json, sys
-c = json.load(open(sys.argv[1]))
-ids = [a for a in c.get("agents", {}).get("list", []) if a.get("default")]
-print(ids[0]["id"] if ids else "main")
+a = json.load(open(sys.argv[1])).get("agents", {})
+ids = [e["id"] for e in a.get("list", []) if e.get("default")]
+print(a.get("defaults", {}).get("systemAgent", {}).get("agentId") or (ids[0] if ids else "main"))
 ' "$CONFIG")
 
 all_agents=$(python3 -c '
 import json, sys
-c = json.load(open(sys.argv[1]))
-print("\n".join(a["id"] for a in c.get("agents", {}).get("list", [])))
+a = json.load(open(sys.argv[1])).get("agents", {})
+print("\n".join(list(a.get("entries", {})) or [e["id"] for e in a.get("list", [])]))
 ' "$CONFIG")
+
+[ -n "$all_agents" ] || { echo "no agents found in $CONFIG — refusing to pass on an empty roster" >&2; exit 2; }
 
 # Profile ids held by an agent, one per line. An agent that has never run has no
 # store file at all, which is simply no ids.

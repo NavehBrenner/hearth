@@ -18,7 +18,8 @@ command -v sqlite3 >/dev/null || { echo "SKIP: no sqlite3 (run this on the Pi)";
 fx=$(mktemp -d)
 trap 'rm -rf "$fx"' EXIT
 mkdir -p "$fx/agents/main/agent" "$fx/agents/bob/agent"
-printf '%s' '{"agents":{"list":[{"id":"main","default":true},{"id":"bob"}]}}' >"$fx/openclaw.json"
+# The 2026.12.10 roster shape. Case 7 covers the pre-upgrade `agents.list` one.
+printf '%s' '{"agents":{"defaults":{"systemAgent":{"agentId":"main"}},"entries":{"main":{},"bob":{}}}}' >"$fx/openclaw.json"
 
 seed() {
 	sqlite3 "$fx/agents/$1/agent/openclaw-agent.sqlite" \
@@ -118,6 +119,24 @@ if run >/dev/null 2>&1; then
 	echo "ok   a second model provider is not a stray"
 else
 	echo "FAIL anthropic: should be an allowed model prefix"; rc=1
+fi
+
+# 7. The pre-2026.12.10 `agents.list` shape still parses (a rollback lands here).
+printf '%s' '{"agents":{"list":[{"id":"main","default":true},{"id":"bob"}]}}' >"$fx/openclaw.json"
+if run >/dev/null 2>&1; then
+	echo "ok   legacy agents.list roster still read"
+else
+	echo "FAIL legacy agents.list roster should still be read"; rc=1
+fi
+
+# 8. A roster the checker cannot parse must not pass. Reading only `agents.list`
+#    after the upgrade found zero agents and printed OK (NVB-109).
+printf '%s' '{"agents":{"entriez":{}}}' >"$fx/openclaw.json"
+out=$(run 2>&1); rc_run=$?
+if [ "$rc_run" = 2 ]; then
+	echo "ok   empty roster exits 2 rather than passing"
+else
+	echo "FAIL empty roster should exit 2 (got $rc_run)"; rc=1
 fi
 
 exit "$rc"
