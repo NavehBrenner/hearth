@@ -14,6 +14,13 @@ Three properties fall out of that, and they drive everything else:
 3. The thing that reads untrusted input and the thing that holds credentials must not be
    the same process, and must not share a context window.
 
+> **Scope since then (2026-12).** The assistant became a family system with several
+> agents: `owner`, `family`, `builder`, `qualety`, and room agents such as the planned
+> `cinema` ([spec](specs/cinema-agent.md)). The project was renamed to **hearth**. The three
+> properties above still hold for the WhatsApp path. ADRs 0009–0013 extend them to many
+> agents. This document still describes the read and privilege-split design in detail.
+> For the current agent and channel model, read ADR 0011 onward.
+
 ## Diagram
 
 ```

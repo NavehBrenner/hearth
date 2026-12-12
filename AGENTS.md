@@ -114,8 +114,19 @@ and commit the result.
 
 ## Dev environment
 
-The repo is canonical on WSL (`~/projects/whatsapp-pi-agent`). Windows-side
-mounting was rejected — UNC paths didn't work with Cowork. `core.autocrlf` is
+The repo is canonical on WSL (`~/projects/hearth`; it was `~/projects/whatsapp-pi-agent`
+until the 2026-12-12 rename, NVB-108, and an older checkout still works because GitHub
+redirects the remote). Windows-side mounting was rejected — UNC paths didn't work with Cowork.
+
+**Naming.** The project is **hearth**; internal names keep the `wpa` prefix (systemd units,
+`/opt/wpa`, `/run/wpa-signal`, the `wpa` MCP server and its `wpa__*` tools, `src/wpa_mcp`,
+the `pyproject.toml` name). Don't rename any of those in passing: a renamed tool that an
+agent's `alsoAllow` still names the old way is an agent that silently lost a capability.
+The rename is its own migration, NVB-111.
+
+**Specs for work in flight** live in [`docs/specs/`](docs/specs/). A spec is the plan an
+issue's work starts from; it still goes through "Work starts with a plan" above when the work
+begins, because the hardware will have moved since it was written. `core.autocrlf` is
 `input` and `.gitattributes` pins `eol=lf`, so shell scripts survive the round
 trip to the Pi.
 

@@ -11,6 +11,33 @@ several of them are the kind of thing that costs an evening to rediscover.
 
 ## [Unreleased]
 
+### Changed — the project is called hearth
+
+`whatsapp-pi-agent` described the first spike, not the system: a Signal-controlled family
+assistant with several isolated agents, for which WhatsApp is one read-only source of
+context. Repo, Linear project and docs are now **hearth** (NVB-108). GitHub redirects the old
+URL for git and the API, so nothing on the Pi breaks, but `/opt/wpa` and the WSL checkout
+should get `git remote set-url origin https://github.com/NavehBrenner/hearth.git`.
+
+**Internal names deliberately keep `wpa`**: units, paths, the MCP server and its tool names.
+Renaming a tool that an agent's `alsoAllow` names is a silent capability loss, so that is a
+migration with its own probes (NVB-111), not a find-and-replace.
+
+The README's "pre-spike" status was five months stale and is rewritten to say what runs.
+
+### Added — specs for the OpenClaw upgrade and the cinema agent
+
+`docs/specs/` holds the plan an issue starts from, so the next pieces can be picked up in
+separate sessions:
+
+- [`openclaw-upgrade.md`](docs/specs/openclaw-upgrade.md) (NVB-109). The August rollback's
+  blocker, `cliBackends` going away, stopped mattering when ADR 0012 moved every agent to the
+  built-in runtime. What's left is schema churn and the probes. One trap is new since
+  August: **the `session.reset` default changed from `daily` to `none`**, so after a naive
+  upgrade no session would ever reset again.
+- [`cinema-agent.md`](docs/specs/cinema-agent.md) (NVB-110). A room agent whose only tools are
+  [pi-cinema](https://github.com/NavehBrenner/pi-cinema)'s `cinema__*` tools.
+
 ### Fixed — a long `builder` turn died at a 120s idle watchdog, and poisoned later turns doing it
 
 `builder` writing a substantial amount of code stopped before finishing. Three separate
