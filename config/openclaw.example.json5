@@ -246,6 +246,11 @@
               "session_status", "read", "write", "edit", "apply_patch",
               "group:plugins", "web_search",
               "image_generate", "video_generate",
+              // NVB-110. NOT what grants them — on 12.10 this ceiling is not applied
+              // (NVB-113); `agents.entries.family.tools.alsoAllow` is. Listed so the
+              // ceiling is still right on the day it works again.
+              "cinema__search", "cinema__streams", "cinema__play",
+              "cinema__seek", "cinema__subtitles",
             ],
           },
 
@@ -765,7 +770,23 @@
         // entries concatenate across layers, so this holds whatever the ceiling does.
         // Safe here ONLY because `family` serves nothing but that room; a deny-only
         // block does not replace the global `alsoAllow` (verified on the Pi).
-        tools: { deny: ["exec"] },
+        tools: {
+          deny: ["exec"],
+          // NVB-110: the cinema tools, for the family room. An agent-level alsoAllow
+          // REPLACES the global one, so the global names are repeated here (minus
+          // exec). Judged as "what does a successful injection do with this?": it can
+          // start, seek or subtitle playback on the projector — no recipient choice, no
+          // data out, no URL in (play takes a choice id cinemad maps internally).
+          // Accepted without an approval step (owner, 2026-12-12). Two edits per new
+          // tool: this list AND mcp.servers.cinema.toolFilter — one alone is a tool
+          // that silently does not exist.
+          alsoAllow: [
+            "read", "write", "edit", "apply_patch", "web_search",  // global set, repeated
+            "image_generate", "video_generate",
+            "cinema__search", "cinema__streams", "cinema__play",
+            "cinema__seek", "cinema__subtitles",
+          ],
+        },
       },
 
       // A project room — one repo, one room, one agent. Same person as `owner` and
@@ -1418,6 +1439,34 @@
         toolFilter: { include: ["sync", "push", "config_pull", "deploy"] },
         // NVB-36 added push; NVB-37 added config_pull + deploy. Probe the resolved
         // names before pinning them in alsoAllow — prefix is derived, not assumed.
+      },
+
+      // pi-cinema (NVB-110): drives cinemad, which plays on the projector. Holds no
+      // secret — addon URLs stay inside cinemad. Reaches it over a unix socket, and
+      // the path is load-bearing in three ways:
+      //
+      //   - the gateway unit has ProtectHome=yes, so /home and /run/user are EMPTY to
+      //     it: the socket lives in /run/pi-cinema (tmpfiles: `d /run/pi-cinema 2750
+      //     navehbrenner pi-cinema -`), and uid openclaw is in group `pi-cinema`
+      //     (needs a gateway restart to take effect);
+      //   - ⛔ /run/pi-cinema holds control.sock ONLY. mpv's own IPC socket can `run`
+      //     programs as cinemad's user, so it lives in that user's 0700 runtime dir
+      //     (cinemad --mpv-socket). Never an ACL or group-write on /run/pi-cinema;
+      //   - the binary is /opt/pi-cinema, ROOT-OWNED and pinned: the gateway executes
+      //     it as the uid holding every credential, so whoever can write it owns the
+      //     gateway. Built in place with `uv sync --no-dev --locked`.
+      //
+      // requestTimeoutMs: the 12.10 default is 60 s per MCP request
+      // (DEFAULT_REQUEST_TIMEOUT_MS) and `play` can take ~100 s. Keep the order
+      // addon 90 s < cinema-mcp 120 s < this 150 s, so the innermost layer fails first.
+      // Probe with the gateway STOPPED, under the unit's sandbox (systemd-run
+      // -p ProtectHome=yes -p ProtectSystem=full --uid=openclaw) — a login shell sees
+      // paths the unit cannot.
+      cinema: {
+        command: "/opt/pi-cinema/.venv/bin/cinema-mcp",
+        args: ["--socket", "/run/pi-cinema/control.sock"],
+        requestTimeoutMs: 150000,
+        toolFilter: { include: ["search", "streams", "play", "seek", "subtitles"] },
       },
     },
   },
