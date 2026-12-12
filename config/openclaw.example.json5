@@ -250,7 +250,7 @@
               // (NVB-113); `agents.entries.family.tools.alsoAllow` is. Listed so the
               // ceiling is still right on the day it works again.
               "cinema__search", "cinema__streams", "cinema__play",
-              "cinema__seek", "cinema__subtitles",
+              "cinema__seek", "cinema__subtitles", "cinema__stop",
             ],
           },
 
@@ -784,7 +784,7 @@
             "read", "write", "edit", "apply_patch", "web_search",  // global set, repeated
             "image_generate", "video_generate",
             "cinema__search", "cinema__streams", "cinema__play",
-            "cinema__seek", "cinema__subtitles",
+            "cinema__seek", "cinema__subtitles", "cinema__stop",
           ],
         },
       },
@@ -1466,7 +1466,7 @@
         command: "/opt/pi-cinema/.venv/bin/cinema-mcp",
         args: ["--socket", "/run/pi-cinema/control.sock"],
         requestTimeoutMs: 150000,
-        toolFilter: { include: ["search", "streams", "play", "seek", "subtitles"] },
+        toolFilter: { include: ["search", "streams", "play", "seek", "subtitles", "stop"] },
       },
     },
   },
