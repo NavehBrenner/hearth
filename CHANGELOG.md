@@ -24,7 +24,7 @@ needs it again:
 - group `pi-cinema` holding `navehbrenner` and `openclaw`;
 - `/etc/tmpfiles.d/pi-cinema.conf` for `/run/pi-cinema`, because the gateway's
   `ProtectHome=yes` hides `/run/user`;
-- a root-owned `/opt/pi-cinema` pinned at `cd6f328`. The gateway executes it as the uid
+- a root-owned `/opt/pi-cinema` pinned at `a724067`. The gateway executes it as the uid
   holding every credential, so the login user must not be able to write it.
 
 **The one thing to keep true:** `/run/pi-cinema` holds `control.sock` only. cinemad's
