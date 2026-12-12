@@ -1563,6 +1563,56 @@ every check that needs a turn has not run yet:
 - `timeoutMs=900000`
 - all of §4.4
 
+#### With a model (Gemini free-tier key, 2026-12-12 evening): two containment failures
+
+The model credential was a Gemini API key (`GEMINI_API_KEY` from `/etc/wpa-gemini.key`
+via an `EnvironmentFile=` drop-in; `models.providers.google.agentRuntime` pinned to
+`openclaw`, because the google plugin also ships a `google-gemini-cli` harness).
+`gemini-3.8-flash` was overloaded (503, then timeouts), so the primary became
+`gemini-4-hydrogen` with fallbacks `gemini-3.6-flash` → `gemini-3.5-flash-lite`.
+
+**⛔ 1. Code Mode put a non-sandboxed `exec` in every agent's hands.** 12.10 adds
+`tools.codeMode`, and when the key is absent it defaults to `"auto"`. It engaged for
+Gemini (`codeModeEngaged: true` in every run's meta). It replaces the tool surface with
+`exec` + `wait`, which run model-written JavaScript. The schema says the default executor
+is *"Node vm for trusted code and is not a security sandbox"*. That runs in the gateway
+process: host, uid 991, every credential. **Fixed: `tools.codeMode: false`.** After
+that, `codeModeEngaged: false` and the normal tool list returns. No doctor warning and
+no validate warning mentioned it.
+
+**⛔ 2. The family room's ceiling fails open.** A real Signal turn in the family group
+(`provider: signal`, `chatType: group`, group id present) registered `exec`, although
+`channels.signal.groups.<id>.tools.allow` omits it and is unchanged from 7.1-2. With Code
+Mode off, the room's tool set equals the family DM set, so the ceiling is not applied at
+all. **Mitigated: `agents.entries.family.tools.deny: ["exec"]`.** Deny entries
+concatenate, and `family` serves only that room. Verified: the next group turn has no
+`exec` and keeps everything else (a deny-only block does not replace the global
+`alsoAllow`). The other two rooms' ceilings are equal to their agents' own lists, so
+nothing else depended on a ceiling. **Root cause not found.** Until it is, no room
+ceiling on 12.10 should be trusted to remove anything.
+
+**Verified with a model:**
+
+| Check | Result |
+|---|---|
+| Family sandbox, from inside (`exec`) | hostname is a container id, PID 1 `docker-init`, `/var/lib/openclaw` absent, no credential-named env var |
+| Container | `net=none`, read-only root, `capdrop=[ALL]`, pids 256, 512 MB. Mounts: own workspace, plus read-only managed skills and a `git` wrapper at `/openclaw/git-tools` (no credentials in it) |
+| `wpa-mcp` | host, uid `openclaw`, cgroup `wpa-openclaw.service`. Env: its configured `WPA_*` only, **no `GEMINI_API_KEY`** (the gateway has it). Stays resident after the turn: per-session runtimes |
+| Tool lists, all 8 agents | Each exactly its `alsoAllow` plus 12.10's `session_status`, `skills_read`, `wait`. No `view_image`, no `skill_workshop` |
+| Approvals | Text path works (`/approve plugin:<id> allow-once` and `deny`). **Reactions do not**: under `mode: "targets"` the Signal plugin's native handler is disabled (`nativeSessionOnly`), so the prompt is text-only. Kept as targets |
+| Smoke | Owner DM answered. Family room answered, with and without a mention (`requireMention: false`). Builder ran `wpa__sync`, and `wpa__deploy` behind approval |
+
+Side effects worth knowing:
+- The approved `wpa__deploy` really ran. `/opt/wpa` went to `origin/main` (`76c0bd2`) and
+  `install.sh` re-ran. Harmless, since nothing from this branch was on `main`.
+- `Agent exec isolation unavailable: requires Delegate=yes … (systemd 254+)`. Bookworm has
+  252, so per-exec memory accounting on the host is not available. This is not containment.
+- The NVB-104 tell (`[model-fetch] … timeoutMs=`) is debug-level on 12.10.
+  `timeoutSeconds: 900` is set and validates; it has not been observed.
+- **The free tier did not hold.** Within the afternoon every model returned **402
+  "prepayment credits are depleted"**. That key's project is on prepaid billing, not the
+  plain free tier. The assistant now fails closed (no model, no reply).
+
 **Still open, for §4.3 on hardware:** that containment holds, tool lists per agent,
 MCP process placement and count, and native mentions (NVB-30). The Signal plugin
 has `resolveSignalMentionDecision`; the spec's `resolveSignalMentionFacts` is not in

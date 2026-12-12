@@ -38,6 +38,17 @@ into a 30-minute cron turn (disabled), and promoted an old canary API key from a
 file into `family`'s auth store. **`check-agent-auth.sh` passed on zero agents** after the
 roster moved to `agents.entries`. It now reads both shapes and refuses an empty roster.
 
+**Two containment failures found on hardware the same evening, both silent:**
+- **Code Mode** (new, on by default) gave every agent a JavaScript `exec` that runs in the
+  gateway process outside the sandbox ("not a security sandbox", per its own schema).
+  Now `tools.codeMode: false`.
+- **The family room's tool ceiling is not applied on 2026.12.10**, so `exec` reached the
+  shared room. Mitigated with an agent-level `deny: ["exec"]` on `family`; the root cause
+  is open.
+
+Neither produced a doctor or validate warning. Signal approvals under `mode: "targets"`
+are text-only on 12.10 (`/approve …`); 👍/👎 needs session mode.
+
 None of the three would have surfaced as a validation error. The `dist/` evidence for
 each is in Q6, along with what turned out not to change: Signal group session keys stay
 case-preserved, and `PYTHONPATH` is still stripped from MCP servers.

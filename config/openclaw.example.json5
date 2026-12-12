@@ -390,6 +390,14 @@
   // Numbers a caller cannot exceed: `title` 80 chars, `description` 512, timeout
   // default 120s and CLAMPED to 600s.
   //
+  // ⚠️ ON 2026.12.10 `mode: "targets"` GETS NO REACTIONS. The Signal plugin's native
+  // (👍/👎) handler only counts SESSION-mode routes (`nativeSessionOnly: true` in
+  // isNativeApprovalHandlerConfigured), and logs `signal/native-approvals: disabled`
+  // at startup. Under targets the owner gets a text prompt and answers with
+  // `/approve plugin:<id> allow-once|deny` — verified working both ways 2026-12-12.
+  // Getting reactions back means session/both mode, which this file rejects for
+  // group rooms (see `mode` below). Kept as targets, deliberately.
+  //
   // ⚠️ `allow-always` IS IN THE DEFAULT DECISION SET. A plugin that omits
   // `allowedDecisions` offers a standing grant.
   //
@@ -738,6 +746,14 @@
       },
       family: {
         workspace: "~/.openclaw/workspaces/family",
+        // ⛔ BELT FOR A CEILING THAT FAILS OPEN. The family room's `tools.allow`
+        // ceiling (channels.signal.groups above) omits `exec` on purpose, and on
+        // 2026.12.10 a real Signal turn in that room registered `exec` anyway — the
+        // ceiling is not applied (Q6, 2026-12-12; root cause not yet found). Deny
+        // entries concatenate across layers, so this holds whatever the ceiling does.
+        // Safe here ONLY because `family` serves nothing but that room; a deny-only
+        // block does not replace the global `alsoAllow` (verified on the Pi).
+        tools: { deny: ["exec"] },
       },
 
       // A project room — one repo, one room, one agent. Same person as `owner` and
@@ -1036,6 +1052,17 @@
     // So `message`, `gateway`, `nodes`, `cron`, `subagents` and the web tools need no
     // explicit deny — the ones below are the residue that `minimal` leaves behind.
     profile: "minimal",
+
+    // ⛔ CODE MODE OFF. New in 2026.12.10 and ON BY DEFAULT ("auto" when the key is
+    // absent; it engaged for Gemini on the Pi). It replaces the tool list with a
+    // model-facing `exec` + `wait` that runs model-written JavaScript — and the
+    // default executor is, in the schema's own words, "Node vm for trusted code and
+    // is not a security sandbox". That runs in the GATEWAY process on the host, as the
+    // uid that holds every credential here, outside the container. It is also why the
+    // family room showed `exec` past its ceiling. Found on hardware 2026-12-12 (Q6).
+    // `false`, not an object: an object without `enabled` is documented as off too,
+    // but a boolean leaves nothing to misread.
+    codeMode: false,
 
     // ⚠️ `exec` LEFT THIS LIST IN NVB-42, AND IT COULD NOT HAVE BEEN LEFT OUT FOR
     // ONE AGENT ONLY. `collectExplicitDenylist` (dist/tool-resolution-*.js)
