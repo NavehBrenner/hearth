@@ -33,8 +33,8 @@ mpv IPC socket can run programs as its user (who has sudo), so it moved to that 
 
 Verified: `cinema__search` works end to end from a family-room session, `cinema-mcp`
 runs as `openclaw` in the gateway cgroup with no credentials in its env, and no other
-agent gained the tools. `play`/`seek`/`subtitles` wait on the streams addon, which is
-erratic (pi-cinema #26).
+agent gained the tools. The owner ran the end-to-end test from the family Signal room
+on 2026-12-12 and reported it working.
 
 ### Changed — the example config is the OpenClaw 2026.12.10 shape (NVB-109 prep)
 
