@@ -538,7 +538,18 @@
       //
       // Media GENERATION is unaffected — imageGenerationModel / videoGenerationModel
       // below are separate refs and stay on grok-imagine-*.
-      model: { primary: "xai/grok-4.5" },
+      // ⚠️ SINCE 2026-12-12 THE BOX RUNS GEMINI, NOT GROK (NVB-109/NVB-112): the xAI
+      // OAuth expired and the subscription was dropped. The notes above about 4.5 are
+      // history. Free-tier Gemini API key, from a project with NO BILLING attached — a
+      // billed project gets no free quota at all and every call returns 402 "prepayment
+      // credits are depleted", flash-lite included (measured). flash-lite because it
+      // has the largest free daily quota (500 req/day vs ~20 for the others); one
+      // turn spends several requests, so budget ~100+ turns/day.
+      //
+      // NO FALLBACKS on purpose: the other free models' ~20/day would only burn and fail.
+      // The free tier also allows Google to use the content to improve its products —
+      // a deliberate choice for this household, recorded in Q6, not a default.
+      model: { primary: "google/gemini-3.5-flash-lite" },
 
       // Vision, and it is a SEPARATE MODEL FROM THE BRAIN. The schema: imageModel is
       // "used when the primary model lacks image input".
@@ -556,7 +567,7 @@
       //   imageModel set, ignoreAttachments:true -> nothing ever arrives
       // Both were wrong simultaneously until 2026-08-15, which is why "the agent
       // doesn't see photos" had two causes and no log line for either.
-      imageModel: { primary: "xai/grok-4.3" },
+      imageModel: { primary: "google/gemini-3.5-flash-lite" }, // takes text+image+video
 
       // Media generation, on the same xAI OAuth as everything else. Model ids read
       // out of dist; naming them is not optional — the tools only REGISTER when a
@@ -564,10 +575,11 @@
       //
       // 2026.12.10 moved these from imageGenerationModel / videoGenerationModel
       // (doctor migrates them).
-      mediaModels: {
-        image: { primary: "xai/grok-imagine-image" },
-        video: { primary: "xai/grok-imagine-video" },
-      },
+      //
+      // ⛔ NOT SET SINCE THE GEMINI SWITCH: generation went with xAI. Unset means no
+      // generation model is configured; the google plugin may still register the tools,
+      // and on the free tier a call is expected to fail rather than bill.
+      // mediaModels: { image: { primary: "…" }, video: { primary: "…" } },
 
       // Where traffic no binding claims lands. On 2026.7.1-2 that was
       // `agents.list[].default: true`; under `ownership: "explicit"` below it is
@@ -1153,7 +1165,10 @@
 
     // Provider-side search on the agent's own xAI OAuth — no separate key. `grok` is
     // a `web_search` provider that reuses an existing xAI OAuth sign-in.
-    web: { search: { enabled: true, provider: "grok" } },
+    // `gemini` (the google plugin's search provider) since 2026-12-12; was `grok`, which
+    // rode the xAI OAuth. 12.10's search providers: clawrouter, google/gemini, minimax,
+    // ollama, xai — there is no Anthropic one.
+    web: { search: { enabled: true, provider: "gemini" } },
 
     // -----------------------------------------------------------------------
     // A SECOND, INDEPENDENT ALLOWLIST that applies only to sandboxed runs.
@@ -1266,10 +1281,11 @@
     // `memory-core` was already running on 2026.7.1-2 (`plugins list`: enabled) as
     // the stock memory slot; 2026.12.10's doctor adds it here as soon as its entry
     // carries config, which the dreaming switch below does. Listing it grants nothing.
-    allow: ["signal", "xai", "wpa-approve", "memory-core"],
+    allow: ["signal", "xai", "wpa-approve", "memory-core", "google"],
     entries: {
       signal: { enabled: true },
-      xai: { enabled: true }, // the model provider (ADR 0012)
+      xai: { enabled: true }, // the old model provider — nothing references it now
+      google: { enabled: true }, // the model provider since 2026-12-12
 
       // ⛔ OFF, AND DOCTOR TURNS IT ON. New since 2026.7.1-2 and `enabledByDefault`;
       // `doctor --fix` also appends it to `allow` ("Skill Workshop ran outside the
@@ -1462,8 +1478,21 @@
   // The tell either way is in the gateway log, on every request:
   //   [model-fetch] start provider=xai … timeoutMs=undefined   <- unset, ~120s applies
   //   [model-fetch] start provider=xai … timeoutMs=900000      <- this line is live
+  //
+  // GOOGLE: same rule, and it BITES THE SAME WAY — the google plugin also ships a
+  // `google-gemini-cli` harness and its own default model ref is
+  // `google-gemini-cli/gemini-3-flash-preview`, so the runtime pin below is the
+  // ADR 0012 control, not decoration. The key is NOT here: `GEMINI_API_KEY` reaches the
+  // gateway from root-0600 `/etc/wpa-gemini.key` via an `EnvironmentFile=` drop-in on
+  // the hand-installed unit, and was verified absent from the MCP children's env.
+  // On 12.10 the `[model-fetch] … timeoutMs=` tell above is DEBUG-level.
   models: {
     providers: {
+      google: {
+        agentRuntime: { id: "openclaw" },
+        baseUrl: "https://generativelanguage.googleapis.com/v1beta",
+        timeoutSeconds: 900,
+      },
       xai: {
         agentRuntime: { id: "openclaw" },
         baseUrl: "https://api.x.ai/v1",

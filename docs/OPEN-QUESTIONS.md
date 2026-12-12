@@ -1611,7 +1611,13 @@ Side effects worth knowing:
   `timeoutSeconds: 900` is set and validates; it has not been observed.
 - **The free tier did not hold.** Within the afternoon every model returned **402
   "prepayment credits are depleted"**. That key's project is on prepaid billing, not the
-  plain free tier. The assistant now fails closed (no model, no reply).
+  plain free tier. The assistant then failed closed (no model, no reply).
+  **Resolved the same evening:** a key from a project with **no billing attached** works
+  (direct call `200`, where the billed project's key got `402` on flash-lite too). The
+  model is now `google/gemini-3.5-flash-lite` alone, picked for its free quota of 500
+  req/day; the others offer ~20. There are no fallbacks, since ~20/day models would only
+  burn and fail. After the switch: family-room turns run on flash-lite with Code Mode off
+  and no `exec`.
 
 **Still open, for §4.3 on hardware:** that containment holds, tool lists per agent,
 MCP process placement and count, and native mentions (NVB-30). The Signal plugin
