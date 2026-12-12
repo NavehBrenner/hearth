@@ -1,6 +1,6 @@
 [Unit]
 Description=Refresh the opencode xAI token and republish it to GitHub repo secrets
-Documentation=https://github.com/NavehBrenner/whatsapp-pi-agent/blob/main/docs/runbooks/05-opencode-ci-token.md
+Documentation=https://github.com/NavehBrenner/hearth/blob/main/docs/runbooks/05-opencode-ci-token.md
 Wants=network-online.target
 After=network-online.target
 OnFailure=wpa-oc-auth-failed.service

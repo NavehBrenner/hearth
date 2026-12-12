@@ -1,6 +1,6 @@
 [Unit]
 Description=Watch the gate's live config for changes
-Documentation=https://github.com/NavehBrenner/whatsapp-pi-agent/blob/main/docs/runbooks/01-deploy.md
+Documentation=https://github.com/NavehBrenner/hearth/blob/main/docs/runbooks/01-deploy.md
 
 [Path]
 # PathChanged, not PathModified: fires once when the writer closes the file rather

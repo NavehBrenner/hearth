@@ -151,8 +151,8 @@ here. Without it the deploy still completes and says which server will fail to s
 ## 8. Get the repo on the box
 
 ```bash
-git clone <repo-url> ~/whatsapp-pi-agent
-cd ~/whatsapp-pi-agent
+git clone <repo-url> ~/hearth
+cd ~/hearth
 ./deploy/bootstrap.sh
 ```
 

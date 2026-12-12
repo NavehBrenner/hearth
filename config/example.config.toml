@@ -146,7 +146,7 @@ name = "owner"                                     # the pair name: unique every
 # members = ["<assistant uuid>", "<owner uuid>"]  # TWO: the assistant is a member too
 # agent   = "builder"
 # profile = "project"
-# purpose = "the whatsapp-pi-agent repo: the agent that builds it"
+# purpose = "the hearth repo: the agent that builds it"
 # [[signal.conversations.senders]]
 # uuid = "<owner uuid>"
 # name = "owner-builder"

@@ -1,6 +1,6 @@
 [Unit]
 Description=Snapshot WhatsApp databases for the reader (privileged half, ADR 0006)
-Documentation=https://github.com/NavehBrenner/whatsapp-pi-agent/blob/main/docs/decisions/0006-two-process-privilege-split.md
+Documentation=https://github.com/NavehBrenner/hearth/blob/main/docs/decisions/0006-two-process-privilege-split.md
 After=waydroid-container.service
 ConditionPathIsDirectory=/home/navehbrenner/.local/share/waydroid/data/data/com.whatsapp/databases
 # Without this, five failures inside 10s (a Waydroid restart, say) latch the unit

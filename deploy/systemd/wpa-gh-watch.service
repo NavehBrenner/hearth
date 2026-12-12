@@ -1,6 +1,6 @@
 [Unit]
 Description=Notice activity on the project repo and wake the agent that owns its room
-Documentation=https://github.com/NavehBrenner/whatsapp-pi-agent/blob/main/docs/runbooks/05-opencode-ci-token.md
+Documentation=https://github.com/NavehBrenner/hearth/blob/main/docs/runbooks/05-opencode-ci-token.md
 Wants=network-online.target
 After=network-online.target wpa-openclaw.service
 OnFailure=wpa-gh-watch-failed.service

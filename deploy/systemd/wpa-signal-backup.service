@@ -1,6 +1,6 @@
 [Unit]
 Description=Encrypted off-Pi backup of the Signal account state (NVB-9)
-Documentation=https://github.com/NavehBrenner/whatsapp-pi-agent/blob/main/docs/runbooks/03-signal-cli.md
+Documentation=https://github.com/NavehBrenner/hearth/blob/main/docs/runbooks/03-signal-cli.md
 After=network-online.target
 Wants=network-online.target
 # A weekly unit latched into 'start-limit-hit' stops backing up and nothing says

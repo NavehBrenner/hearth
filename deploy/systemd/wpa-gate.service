@@ -1,6 +1,6 @@
 [Unit]
 Description=Signal trigger gate — decides which messages are commands (ADR 0004, ADR 0007)
-Documentation=https://github.com/NavehBrenner/whatsapp-pi-agent/blob/main/docs/decisions/0007-principals-on-the-control-channel.md
+Documentation=https://github.com/NavehBrenner/hearth/blob/main/docs/decisions/0007-principals-on-the-control-channel.md
 # Wants=, not Requires=: the gate's connect loop already handles the socket not
 # being there yet, and it must survive the daemon restarting under it.
 Wants=signal-cli.service

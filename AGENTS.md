@@ -145,8 +145,8 @@ process already running from the old one. It never restarts anything itself.
 From a laptop checkout instead, stage into a home directory and let it sync from there:
 
 ```bash
-rsync -a --delete --exclude .git --exclude .venv ./ pi:~/whatsapp-pi-agent/
-ssh pi 'sudo ~/whatsapp-pi-agent/deploy/install.sh'
+rsync -a --delete --exclude .git --exclude .venv ./ pi:~/hearth/
+ssh pi 'sudo ~/hearth/deploy/install.sh'
 ```
 
 `install.sh` calls `install-reader.sh` for the tree sync and the reader's own users and

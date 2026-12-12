@@ -1,6 +1,6 @@
 [Unit]
 Description=Tell the owner in Signal that credential isolation is not holding
-Documentation=https://github.com/NavehBrenner/whatsapp-pi-agent/blob/main/docs/runbooks/04-agent-deploy.md
+Documentation=https://github.com/NavehBrenner/hearth/blob/main/docs/runbooks/04-agent-deploy.md
 
 [Service]
 Type=oneshot

@@ -1,5 +1,5 @@
 [project]
-name = "whatsapp-pi-agent"
+name = "hearth"
 version = "0.1.0"
 description = "Personal assistant that reads WhatsApp for context and is controlled over Signal"
 requires-python = ">=3.11"

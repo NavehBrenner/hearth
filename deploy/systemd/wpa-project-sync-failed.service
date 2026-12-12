@@ -1,6 +1,6 @@
 [Unit]
 Description=Tell the owner in Signal that the project mirror stopped updating
-Documentation=https://github.com/NavehBrenner/whatsapp-pi-agent/blob/main/docs/runbooks/06-the-project-room.md
+Documentation=https://github.com/NavehBrenner/hearth/blob/main/docs/runbooks/06-the-project-room.md
 
 [Service]
 Type=oneshot

@@ -1,6 +1,6 @@
 [Unit]
 Description=Check daily how long the GitHub PATs have left
-Documentation=https://github.com/NavehBrenner/whatsapp-pi-agent/blob/main/docs/runbooks/05-opencode-ci-token.md
+Documentation=https://github.com/NavehBrenner/hearth/blob/main/docs/runbooks/05-opencode-ci-token.md
 
 [Timer]
 # Daily is the right granularity for a thing measured in days, and it is also the

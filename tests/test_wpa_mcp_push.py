@@ -230,7 +230,7 @@ def test_the_repo_slug_is_owner_name(tmp_path: Path) -> None:
     _git(repo, "init", "-q", "--initial-branch=main")
     _identify(repo)
     _commit(repo, "only")
-    _git(repo, "remote", "add", "origin", "https://github.com/NavehBrenner/whatsapp-pi-agent.git")
+    _git(repo, "remote", "add", "origin", "https://github.com/NavehBrenner/hearth.git")
 
     # `main` is refused without touching the remote, which is all this needs.
-    assert push(repo, "main", TOKEN).repo == "NavehBrenner/whatsapp-pi-agent"
+    assert push(repo, "main", TOKEN).repo == "NavehBrenner/hearth"
