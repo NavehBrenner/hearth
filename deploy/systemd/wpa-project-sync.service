@@ -1,6 +1,6 @@
 [Unit]
 Description=Mirror the project repo into the agent's workspace
-Documentation=https://github.com/NavehBrenner/whatsapp-pi-agent/blob/main/docs/runbooks/06-the-project-room.md
+Documentation=https://github.com/NavehBrenner/hearth/blob/main/docs/runbooks/06-the-project-room.md
 Wants=network-online.target
 After=network-online.target
 OnFailure=wpa-project-sync-failed.service

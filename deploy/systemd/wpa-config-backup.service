@@ -1,6 +1,6 @@
 [Unit]
 Description=Keep dated copies of the gate's live config outside /opt/wpa
-Documentation=https://github.com/NavehBrenner/whatsapp-pi-agent/blob/main/docs/runbooks/01-deploy.md
+Documentation=https://github.com/NavehBrenner/hearth/blob/main/docs/runbooks/01-deploy.md
 
 [Service]
 Type=oneshot

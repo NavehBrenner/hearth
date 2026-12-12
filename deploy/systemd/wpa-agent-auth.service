@@ -1,6 +1,6 @@
 [Unit]
 Description=Assert the ADR 0011 credential-isolation invariant on every agent's auth store
-Documentation=https://github.com/NavehBrenner/whatsapp-pi-agent/blob/main/docs/runbooks/04-agent-deploy.md
+Documentation=https://github.com/NavehBrenner/hearth/blob/main/docs/runbooks/04-agent-deploy.md
 OnFailure=wpa-agent-auth-failed.service
 # Read-through resolves at GATEWAY STARTUP, so the state worth checking is the one
 # the gateway just resolved. Running at OnBootSec=2min without this ordering can

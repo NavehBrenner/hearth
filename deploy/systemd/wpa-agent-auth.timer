@@ -1,6 +1,6 @@
 [Unit]
 Description=Check the credential-isolation invariant at boot and hourly
-Documentation=https://github.com/NavehBrenner/whatsapp-pi-agent/blob/main/docs/runbooks/04-agent-deploy.md
+Documentation=https://github.com/NavehBrenner/hearth/blob/main/docs/runbooks/04-agent-deploy.md
 
 [Timer]
 # OnBootSec is the load-bearing one, not tidiness. Auth read-through resolves at

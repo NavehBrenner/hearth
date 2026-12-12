@@ -1,6 +1,6 @@
 [Unit]
 Description=Read new WhatsApp messages into JSON (unprivileged half, ADR 0006)
-Documentation=https://github.com/NavehBrenner/whatsapp-pi-agent/blob/main/docs/decisions/0006-two-process-privilege-split.md
+Documentation=https://github.com/NavehBrenner/hearth/blob/main/docs/decisions/0006-two-process-privilege-split.md
 Requires=wpa-snapshot.service
 After=wpa-snapshot.service
 # A run that fails is recoverable — the cursor doesn't move and the next poll

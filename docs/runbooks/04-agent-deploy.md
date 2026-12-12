@@ -190,8 +190,8 @@ gateway.
 Deploy from WSL, then install on the Pi:
 
 ```bash
-rsync -a --delete --exclude .git --exclude .venv ./ pi:~/whatsapp-pi-agent/
-ssh pi 'sudo ~/whatsapp-pi-agent/deploy/install-reader.sh'
+rsync -a --delete --exclude .git --exclude .venv ./ pi:~/hearth/
+ssh pi 'sudo ~/hearth/deploy/install-reader.sh'
 ```
 
 `.gitattributes` pins `eol=lf` so shell scripts survive the trip. The installer creates the

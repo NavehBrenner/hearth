@@ -1,6 +1,6 @@
 [Unit]
 Description=signal-cli JSON-RPC daemon (the assistant's Signal account, ADR 0004)
-Documentation=https://github.com/NavehBrenner/whatsapp-pi-agent/blob/main/docs/runbooks/03-signal-cli.md
+Documentation=https://github.com/NavehBrenner/hearth/blob/main/docs/runbooks/03-signal-cli.md
 After=network-online.target
 Wants=network-online.target
 # Wants=, not Requires=: an unprotected 8081 is bad, but a Signal channel that

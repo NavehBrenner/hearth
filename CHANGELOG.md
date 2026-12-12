@@ -19,6 +19,12 @@ context. Repo, Linear project and docs are now **hearth** (NVB-108). GitHub redi
 URL for git and the API, so nothing on the Pi breaks, but `/opt/wpa` and the WSL checkout
 should get `git remote set-url origin https://github.com/NavehBrenner/hearth.git`.
 
+**Done 2026-12-12:** all three Pi checkouts (`/opt/wpa`, the builder workspace, the login
+user's clone) and the WSL one point at `hearth`, and the gateway's deploy path fetches
+through it (`wpa-apply-preview` exit 0). `wpa__push` derives the repo slug from that remote
+URL, so this was more than tidiness. Units' `Documentation=` links, the package name and the
+push test fixture follow the rename too.
+
 **Internal names deliberately keep `wpa`**: units, paths, the MCP server and its tool names.
 Renaming a tool that an agent's `alsoAllow` names is a silent capability loss, so that is a
 migration with its own probes (NVB-111), not a find-and-replace.
@@ -3843,7 +3849,7 @@ which is the NVB-6 finding, now three days old and unlikely to change by waiting
   unprivileged half of [ADR 0006](docs/decisions/0006-two-process-privilege-split.md):
   no tools, no network, no credentials. One file, no dependencies.
   Verified against 42,000 real messages — drains in 72 batches and is idempotent
-  at head. ([#1](https://github.com/NavehBrenner/whatsapp-pi-agent/pull/1))
+  at head. ([#1](https://github.com/NavehBrenner/hearth/pull/1))
 - **CI** — `mypy` in strict mode plus `disallow_any_explicit`,
   `disallow_any_unimported`, `disallow_any_decorated` and `warn_unreachable`;
   `pytest`. Runs on Python 3.11 to match the Pi rather than the dev box, so CI

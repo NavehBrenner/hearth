@@ -1,6 +1,6 @@
 [Unit]
 Description=Republish the opencode xAI token every 4h
-Documentation=https://github.com/NavehBrenner/whatsapp-pi-agent/blob/main/docs/runbooks/05-opencode-ci-token.md
+Documentation=https://github.com/NavehBrenner/hearth/blob/main/docs/runbooks/05-opencode-ci-token.md
 
 [Timer]
 OnBootSec=5min

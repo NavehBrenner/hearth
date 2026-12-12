@@ -1,6 +1,6 @@
 [Unit]
 Description=Restrict signal-cli's loopback JSON-RPC port to root and the gateway uid (NVB-27)
-Documentation=https://github.com/NavehBrenner/whatsapp-pi-agent/blob/main/docs/runbooks/03-signal-cli.md
+Documentation=https://github.com/NavehBrenner/hearth/blob/main/docs/runbooks/03-signal-cli.md
 After=nftables.service
 Before=signal-cli.service
 

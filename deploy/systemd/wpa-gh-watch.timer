@@ -1,6 +1,6 @@
 [Unit]
 Description=Poll the project repo for new activity every minute
-Documentation=https://github.com/NavehBrenner/whatsapp-pi-agent/blob/main/docs/runbooks/05-opencode-ci-token.md
+Documentation=https://github.com/NavehBrenner/hearth/blob/main/docs/runbooks/05-opencode-ci-token.md
 
 [Timer]
 OnBootSec=2min

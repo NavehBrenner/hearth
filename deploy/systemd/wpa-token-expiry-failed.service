@@ -1,6 +1,6 @@
 [Unit]
 Description=Tell the owner in Signal that the token expiry check itself failed
-Documentation=https://github.com/NavehBrenner/whatsapp-pi-agent/blob/main/docs/runbooks/05-opencode-ci-token.md
+Documentation=https://github.com/NavehBrenner/hearth/blob/main/docs/runbooks/05-opencode-ci-token.md
 
 [Service]
 Type=oneshot
