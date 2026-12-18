@@ -253,6 +253,7 @@
               "cinema__seek", "cinema__subtitles", "cinema__stop",
               "cinema__episodes", "cinema__status", "cinema__pause", "cinema__resume",
               "cinema__volume", "cinema__audio_track", "cinema__fullscreen",  // pi-cinema #29
+              "cinema__projector",  // pi-cinema #31, whole family group (owner, 2026-12-18)
             ],
           },
 
@@ -789,6 +790,7 @@
             "cinema__seek", "cinema__subtitles", "cinema__stop",
             "cinema__episodes", "cinema__status", "cinema__pause", "cinema__resume",
             "cinema__volume", "cinema__audio_track", "cinema__fullscreen",  // pi-cinema #29
+            "cinema__projector",  // pi-cinema #31, whole family group (owner, 2026-12-18)
           ],
         },
       },
@@ -1471,7 +1473,8 @@
         args: ["--socket", "/run/pi-cinema/control.sock"],
         requestTimeoutMs: 150000,
         toolFilter: { include: ["search", "streams", "play", "seek", "subtitles", "stop",
-          "episodes", "status", "pause", "resume", "volume", "audio_track", "fullscreen"] },
+          "episodes", "status", "pause", "resume", "volume", "audio_track", "fullscreen",
+          "projector"] },
       },
     },
   },
