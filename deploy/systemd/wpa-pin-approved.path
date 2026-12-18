@@ -1,0 +1,13 @@
+[Unit]
+Description=Watch for membership approvals the gate has recorded (ADR 0014)
+Documentation=https://github.com/NavehBrenner/hearth/blob/main/docs/decisions/0014-a-thumbs-up-pins-a-room.md
+
+[Path]
+# The gate writes one file here when the owner reacts with a thumbs-up to a drift
+# notice. The gate makes the directory at startup, as wpa-gate 0700; do not add
+# MakeDirectory=, which would create it as root and leave the gate unable to write.
+DirectoryNotEmpty=/var/lib/wpa-gate/approvals
+Unit=wpa-pin-approved.service
+
+[Install]
+WantedBy=multi-user.target

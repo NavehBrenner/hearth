@@ -857,21 +857,48 @@ def _members_of(group: object) -> frozenset[str] | None:
     "cannot confirm" and refuses — fail closed is the only safe reading of a response
     we do not understand.
     """
+    roster = _roster_of(group)
+    return frozenset(roster) if roster is not None else None
+
+
+def _roster_of(group: object) -> dict[str, str | None] | None:
+    """`_members_of`, keeping each member's phone number where the daemon has one.
+
+    The number is for a human reading a drift notice and nothing else: it is never a
+    key, never logged, and absent for anyone who does not share it — which is most
+    people, because Signal does not share numbers by default.
+    """
     if _field(group, "isMember") is False:
         return None
     listed = _field(group, "members")
     if not isinstance(listed, list):
         return None
-    members: set[str] = set()
+    roster: dict[str, str | None] = {}
     for member in listed:
         if isinstance(member, str):
-            members.add(member)
+            roster[member] = None
             continue
         identifier = _field(member, "uuid") or _field(member, "number")
         if not isinstance(identifier, str):
             return None  # a member we cannot name is a member set we cannot check
-        members.add(identifier)
-    return frozenset(members) if members else None
+        number = _field(member, "number")
+        roster[identifier] = number if isinstance(number, str) and number != identifier else None
+    return roster if roster else None
+
+
+def _live(response: object) -> dict[str, dict[str, str | None] | None]:
+    """Every group in a `listGroups` result, by id, with its roster or None."""
+    live: dict[str, dict[str, str | None] | None] = {}
+    results = _field(response, "result")
+    for group in results if isinstance(results, list) else []:
+        identifier = _field(group, "id")
+        if isinstance(identifier, str):
+            live[identifier] = _roster_of(group)
+    return live
+
+
+def _members(roster: dict[str, str | None] | None) -> frozenset[str] | None:
+    return frozenset(roster) if roster is not None else None
 
 
 def _drifted(response: object, config: Config) -> frozenset[str]:
@@ -882,18 +909,65 @@ def _drifted(response: object, config: Config) -> frozenset[str]:
     direction. Someone leaving matters as much as someone joining: the pinned set is
     the room the owner allowlisted, and a different room is not it.
     """
-    live: dict[str, frozenset[str] | None] = {}
-    results = _field(response, "result")
-    for group in results if isinstance(results, list) else []:
-        identifier = _field(group, "id")
-        if isinstance(identifier, str):
-            live[identifier] = _members_of(group)
-
+    live = _live(response)
     return frozenset(
         conversation.id
         for conversation in config.by_label.values()
-        if conversation.is_group and live.get(conversation.id) != conversation.members
+        if conversation.is_group and _members(live.get(conversation.id)) != conversation.members
     )
+
+
+# A drift notice offers a pin only when the room it describes is one the gate could
+# actually pin: listed, readable, and still containing the assistant. The 👍 is
+# matched to the notice by the timestamp the daemon returned for it, never to "the
+# latest notice", which is ADR 0008's argument against newest-wins (ADR 0014).
+APPROVE_EMOJI = "\U0001f44d"
+# Skin-tone modifiers are the same thumb. Anything else after it is not.
+SKIN_TONES = frozenset(chr(code) for code in range(0x1F3FB, 0x1F400))
+MAX_PROPOSALS = 16
+
+
+@dataclass(frozen=True)
+class Proposal:
+    """A room as one drift notice described it: what a 👍 on that notice would pin.
+
+    `members` is the exact live set the owner was shown. An approval is honoured only
+    while the live set still equals it, so a 👍 can never pin someone who arrived
+    after the notice was read.
+    """
+
+    label: str
+    group: str
+    members: frozenset[str]
+
+
+def _who(identifier: str, number: str | None) -> str:
+    return f"{number} ({identifier})" if number else f"{identifier} (number not shared)"
+
+
+def notice(
+    conversation: Conversation, roster: dict[str, str | None] | None
+) -> tuple[str, bool]:
+    """The drift notice for one room, and whether it offers a 👍 to pin.
+
+    It names who arrived and who left, so the owner can decide without opening a
+    shell. It goes to the owner's own conversation and **never to journald** — the
+    numbers in it are exactly what threat model R4 keeps out of logs.
+    """
+    head = f"{conversation.label}: membership changed, commands from it are refused"
+    if roster is None:
+        return (
+            f"{head}.\nThe member list could not be read (or the assistant is no longer "
+            f"in the group), so it cannot be pinned from here.",
+            False,
+        )
+    lines = [f"{head}."]
+    added = sorted(set(roster) - conversation.members)
+    removed = sorted(conversation.members - set(roster))
+    lines.extend(f"Added: {_who(member, roster[member])}" for member in added)
+    lines.extend(f"Removed: {member}" for member in removed)
+    lines.append(f"React {APPROVE_EMOJI} to this message to pin the room as it is now.")
+    return "\n".join(lines), True
 
 
 def _send(conn: socket.socket, request_id: str, recipient: Recipient, message: str) -> None:
@@ -996,8 +1070,18 @@ class Membership:
     """
 
     refusing: frozenset[str]
-    announced: frozenset[str] = frozenset()
+    # Group id -> the live member set its notice described. A room is announced again
+    # when that set changes while it is still drifted, because the earlier notice —
+    # and any 👍 on it — now describes a room that no longer exists.
+    announced: dict[str, frozenset[str] | None] = field(default_factory=dict)
     requests: int = 0
+    # The last live member set per group id, as `listGroups` reported it.
+    live: dict[str, frozenset[str] | None] = field(default_factory=dict)
+    # Notice request id -> what it offers, until the daemon says when it was sent.
+    offered: dict[str, Proposal] = field(default_factory=dict)
+    # Sent timestamp of a notice -> what a 👍 on it pins. Memory only: a restart
+    # re-reads the groups and announces again, so nothing here needs to survive one.
+    pending: dict[int, Proposal] = field(default_factory=dict)
     # Whether the daemon has ever answered. `refusing` alone cannot say: it starts
     # holding every group, so "drifted" and "not asked yet" are the same value.
     # Ingress does not care — both mean refuse, and a refused command is retried by
@@ -1039,23 +1123,28 @@ def _apply_members(
     between "this stopped working and you were told" and a silence you notice in a
     week (ADR 0008).
     """
+    rosters = _live(response)
+    membership.live = {identifier: _members(roster) for identifier, roster in rosters.items()}
     membership.refusing = _drifted(response, config)
     membership.known = True
-    for identifier in sorted(membership.refusing - membership.announced):
-        label = next(
-            (
-                conversation.label
-                for conversation in config.by_label.values()
-                if conversation.id == identifier
-            ),
-            "?",
+    announced: dict[str, frozenset[str] | None] = {}
+    for identifier in sorted(membership.refusing):
+        current = membership.live.get(identifier)
+        announced[identifier] = current
+        if identifier in membership.announced and membership.announced[identifier] == current:
+            continue  # already said, about this exact room
+        conversation = next(
+            (found for found in config.by_label.values() if found.id == identifier), None
         )
+        if conversation is None:
+            continue
+        label = conversation.label
         _log(f"membership drift: {label} — commands from it are refused")
         if config.notify is None:
             continue
         target = config.by_label[config.notify]
         request_id = f"drift-{label}-{membership.requests}"
-        message = f"{label}: membership changed, commands from it are refused"
+        message, pinnable = notice(conversation, rosters.get(identifier))
         _send(conn, request_id, target.recipient, message)
         _await(
             awaiting,
@@ -1068,8 +1157,110 @@ def _apply_members(
                 text=message,
             ),
         )
-    # Cleared drifts are forgettable: if it happens again it is news again.
-    membership.announced = membership.refusing
+        if pinnable and current is not None:
+            membership.offered[request_id] = Proposal(label, identifier, current)
+    # Cleared drifts are forgettable: if it happens again it is news again. So are
+    # any offers about them — a pinned room has nothing left to approve.
+    membership.announced = announced
+    membership.pending = {
+        sent: proposal
+        for sent, proposal in membership.pending.items()
+        if announced.get(proposal.group) == proposal.members
+    }
+
+
+def _remember_offer(request_id: object, timestamp: int | None, membership: Membership) -> None:
+    """Turn an answered notice into something a 👍 can name, by its sent timestamp."""
+    if not isinstance(request_id, str):
+        return
+    proposal = membership.offered.pop(request_id, None)
+    if proposal is None or timestamp is None:
+        return
+    membership.pending[timestamp] = proposal
+    while len(membership.pending) > MAX_PROPOSALS:
+        membership.pending.pop(next(iter(membership.pending)))
+
+
+def approval(
+    notification: object, config: Config, membership: Membership
+) -> tuple[Proposal, Sender] | str | None:
+    """A 👍 that pins a room, a reason one was refused, or None if this is not one.
+
+    None means "not a reaction to a notice at all" and the envelope carries on to
+    `decide`, which drops it as `no body` exactly as before. A string is a reaction
+    that *named* a pending notice and was still refused, which is worth its own log
+    line. Every condition is a hard refusal (ADR 0014):
+
+    * it is a reaction, and not an un-reaction — `isRemove: true` must never count;
+    * it is the approve emoji, skin tone allowed, and nothing else;
+    * it names the sent timestamp of a notice this process sent and still holds;
+    * it arrived in the `notify` conversation, outside any group, from a sender
+      listed there — the same pair check `decide` makes, not a looser one;
+    * the room is still exactly the room that notice described.
+    """
+    if _field(notification, "method") != "receive":
+        return None
+    envelope = _field(notification, "params", "envelope")
+    reaction = _field(envelope, "dataMessage", "reaction")
+    if not isinstance(reaction, dict):
+        return None
+    target = _field(reaction, "targetSentTimestamp")
+    if not isinstance(target, int) or target not in membership.pending:
+        return None
+    proposal = membership.pending[target]
+
+    if _field(reaction, "isRemove") is not False:
+        return "approval: not a reaction"
+    emoji = _field(reaction, "emoji")
+    if not (
+        isinstance(emoji, str)
+        and emoji.startswith(APPROVE_EMOJI)
+        and all(char in SKIN_TONES for char in emoji[len(APPROVE_EMOJI) :])
+    ):
+        return "approval: emoji"
+    if config.notify is None or _field(envelope, "dataMessage", "groupInfo") is not None:
+        return "approval: conversation"
+    room = config.by_label[config.notify]
+    if room.is_group:
+        return "approval: conversation"
+    identifiers = [
+        value
+        for key in ("sourceUuid", "sourceNumber", "source")
+        if isinstance(value := _field(envelope, key), str)
+    ]
+    if not any(config.conversations.get(identifier) is room for identifier in identifiers):
+        return "approval: conversation"
+    sender = next(
+        (listed for identifier in identifiers if (listed := room.senders.get(identifier))),
+        None,
+    )
+    if sender is None:
+        return "approval: sender"
+    if membership.live.get(proposal.group) != proposal.members:
+        return "approval: stale"
+    return proposal, sender
+
+
+def _write_approval(approvals: Path, proposal: Proposal, sender: Sender, notice_ts: int) -> None:
+    """Hand an approval to the privileged applier. The gate itself changes nothing.
+
+    Write-then-rename into a directory the applier watches, so it never reads half a
+    file. The applier re-reads the room from the daemon and refuses unless it still
+    matches, so this file is a request, not an authority (ADR 0014).
+    """
+    approvals.mkdir(parents=True, exist_ok=True)
+    approvals.chmod(0o700)
+    payload = {
+        "label": proposal.label,
+        "group": proposal.group,
+        "members": sorted(proposal.members),
+        "approved_by": sender.name,
+        "notice": notice_ts,
+    }
+    final = approvals / f"{proposal.label}.json"
+    staging = approvals / f".{proposal.label}.json.tmp"
+    staging.write_text(json.dumps(payload) + "\n", encoding="utf-8")
+    os.replace(staging, final)
 
 
 def run(
@@ -1078,6 +1269,7 @@ def run(
     *,
     outbox: Path | None = None,
     sent: Path | None = None,
+    approvals: Path | None = None,
     cycles: int = 0,
 ) -> None:
     """Read the receive stream forever, forwarding what passes and counting the rest.
@@ -1098,7 +1290,12 @@ def run(
     commands.parent.mkdir(parents=True, exist_ok=True)
     outbox = commands.parent / "outbox" if outbox is None else outbox
     sent = commands.parent / "sent.jsonl" if sent is None else sent
+    approvals = commands.parent / "approvals" if approvals is None else approvals
     _prepare(outbox, config)
+    # Made here, as the gate's own user, so `wpa-pin-approved.path` has a directory
+    # to watch that the gate can write and root did not create (ADR 0014).
+    approvals.mkdir(parents=True, exist_ok=True)
+    approvals.chmod(0o700)
 
     while True:
         conn = connect(config.socket)
@@ -1121,7 +1318,16 @@ def run(
                     while b"\n" in buffer:
                         raw, buffer = buffer.split(b"\n", 1)
                         if _handle(
-                            raw, conn, config, commands, sent, dropped, refused, awaiting, membership
+                            raw,
+                            conn,
+                            config,
+                            commands,
+                            sent,
+                            dropped,
+                            refused,
+                            awaiting,
+                            membership,
+                            approvals,
                         ):
                             members_due = 0.0  # a group changed: ask again now
                     # Checked on what is *left*, not on what arrived: a large batch
@@ -1169,6 +1375,7 @@ def _handle(
     refused: dict[str, int],
     awaiting: dict[str, Outbound],
     membership: Membership,
+    approvals: Path | None = None,
 ) -> bool:
     """One line off the wire. True if it is a reason to re-read group membership.
 
@@ -1192,7 +1399,37 @@ def _handle(
         if isinstance(request_id, str) and request_id.startswith("groups-"):
             _apply_members(notification, conn, config, membership, awaiting)
         else:
-            _record(notification, awaiting, sent, refused)
+            timestamp = _record(notification, awaiting, sent, refused)
+            _remember_offer(request_id, timestamp, membership)
+        return False
+
+    # A 👍 on a drift notice, checked before `decide` because a reaction has no body
+    # and `decide` would drop it as `no body` — which is still what happens to every
+    # reaction that is not one of these.
+    approved = approval(notification, config, membership)
+    if isinstance(approved, str):
+        dropped[approved] = dropped.get(approved, 0) + 1
+        _log(f"dropped: {approved} ({dropped[approved]} total)")
+        return False
+    if approved is not None:
+        proposal, sender = approved
+        notice_ts = _field(notification, "params", "envelope", "dataMessage", "reaction",
+                           "targetSentTimestamp")
+        membership.pending = {
+            sent_ts: pending
+            for sent_ts, pending in membership.pending.items()
+            if pending.group != proposal.group
+        }
+        if approvals is None:
+            _log(f"approved membership: {proposal.label} — nowhere to write it")
+            return False
+        _write_approval(
+            approvals, proposal, sender, notice_ts if isinstance(notice_ts, int) else 0
+        )
+        _log(
+            f"approved membership: {proposal.label} ({len(proposal.members)} members) "
+            f"by {sender.name}"
+        )
         return False
 
     verdict = decide(notification, config, membership.refusing)
