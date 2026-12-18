@@ -11,6 +11,34 @@ several of them are the kind of thing that costs an evening to rediscover.
 
 ## [Unreleased]
 
+### Added — the drift notice names who changed, and a 👍 pins the room (ADR 0014)
+
+The membership-drift notice used to say only `family: membership changed, commands
+from it are refused`. Now it lists who was added and who left, with a phone number
+where the person shares one, and ends with "React 👍 to this message to pin the room
+as it is now".
+
+A 👍 from the owner, on that exact notice, in the `notify` conversation, pins the room
+as the notice described it. The gate still changes nothing itself: it writes a request
+under `/var/lib/wpa-gate/approvals/`. A new root oneshot, `wpa-pin-approved`, re-asks
+signal-cli who is in the room, refuses unless that is exactly what was approved, then
+rewrites that one `members` line, backs up, `--check`s, installs, restarts the gate and
+reports back. Both successes and refusals reach the owner through the gate's outbox.
+
+**Why it exists:** adding one person to the family room on 2026-12-18 took an SSH
+session, `pin-group.py`, a hand edit to `config.toml`, `--check` and a restart. That is
+fine from a laptop and miserable from a phone.
+
+**Deliberately not done:**
+- `groupAllowFrom` in `openclaw.json` is not touched. It is channel-wide command
+  rights, a separate grant from room membership. The confirmation names any newly
+  pinned member still missing from it, in both forms where a number is shared.
+- 👎 does not remove anyone. That would need the assistant to be a group admin, which
+  anything reaching signal-cli could then use.
+
+**Not yet verified on hardware.** Verify it with a real add, then a 👍, then confirm the
+gate comes back with the new count; record the outcome here.
+
 ### Added — the family room can drive the projector (NVB-110, pi-cinema)
 
 The `family` agent has six `cinema__*` tools (search, streams, play, seek,

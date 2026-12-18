@@ -244,6 +244,10 @@ for t in wpa-reader.timer wpa-staleness.timer wpa-signal-backup.timer \
 		|| printf '  %-26s FAILED — systemctl status %s\n' "$t" "$t"
 done
 systemctl enable --now wpa-config-backup.path >/dev/null 2>&1 || true
+# A thumbs-up on a drift notice is applied by this (ADR 0014).
+systemctl enable --now wpa-pin-approved.path >/dev/null 2>&1 \
+	&& printf '  %-26s enabled\n' wpa-pin-approved.path \
+	|| printf '  %-26s FAILED — systemctl status %s\n' wpa-pin-approved.path wpa-pin-approved.path
 
 # ---------------------------------------------------------------------------
 # What is running from an old unit file. A timer-driven oneshot picks its new

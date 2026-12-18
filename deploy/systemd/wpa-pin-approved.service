@@ -1,0 +1,28 @@
+[Unit]
+Description=Pin a group membership the owner approved, then restart the gate (ADR 0014)
+Documentation=https://github.com/NavehBrenner/hearth/blob/main/docs/decisions/0014-a-thumbs-up-pins-a-room.md
+
+[Service]
+Type=oneshot
+
+# Root, because it rewrites the root-owned gate config and restarts the gate. It does
+# not trust the approval file: it re-asks signal-cli who is in the room and refuses
+# unless that is exactly what the owner approved, and it changes one members line or
+# nothing. That is the ADR 0006 split holding — the process parsing Signal traffic
+# stays unprivileged, and this one parses a file only the gate can write.
+WorkingDirectory=/opt/wpa
+Environment=PYTHONPATH=/opt/wpa/src PYTHONDONTWRITEBYTECODE=1
+ExecStart=/usr/bin/python3 -m gate.approve /opt/wpa/config/config.toml
+
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+# The config it rewrites, and the gate state it consumes approvals from and writes
+# the confirmation into. openclaw.json is only read.
+ReadWritePaths=/opt/wpa/config /var/lib/wpa-gate
+RestrictAddressFamilies=AF_UNIX
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes

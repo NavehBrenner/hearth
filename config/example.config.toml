@@ -37,6 +37,11 @@ socket = "/run/wpa-signal/socket"
 # Where a membership-drift notice goes: a conversation label from below. Unset means
 # the gate only logs it, and a refusing group is then indistinguishable from a quiet
 # one until somebody reads the journal.
+#
+# The notice names who was added and who left. A 👍 on it from a sender listed in
+# this conversation pins the room as the notice described it: `wpa-pin-approved`
+# re-checks the room with signal-cli and rewrites that room's `members` line here
+# (ADR 0014). Command rights in groups (`groupAllowFrom`) are not touched by it.
 # notify = "owner-1to1"
 
 # ---------------------------------------------------------------------------
