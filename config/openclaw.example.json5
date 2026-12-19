@@ -254,6 +254,10 @@
               "cinema__episodes", "cinema__status", "cinema__pause", "cinema__resume",
               "cinema__volume", "cinema__audio_track", "cinema__fullscreen",  // pi-cinema #29
               "cinema__projector",  // pi-cinema #31, whole family group (owner, 2026-12-18)
+              // pi-cinema #33 (NVB-114). speaker_pair/speaker_forget are approval-gated
+              // by wpa-approve; the gate, not this list, is what makes them ask.
+              "cinema__speakers", "cinema__speaker_use",
+              "cinema__speaker_pair", "cinema__speaker_forget",
             ],
           },
 
@@ -791,6 +795,10 @@
             "cinema__episodes", "cinema__status", "cinema__pause", "cinema__resume",
             "cinema__volume", "cinema__audio_track", "cinema__fullscreen",  // pi-cinema #29
             "cinema__projector",  // pi-cinema #31, whole family group (owner, 2026-12-18)
+            // pi-cinema #33 (NVB-114): list/scan and switching need no approval;
+            // pairing and forgetting ask the owner every call (wpa-approve GATED).
+            "cinema__speakers", "cinema__speaker_use",
+            "cinema__speaker_pair", "cinema__speaker_forget",
           ],
         },
       },
@@ -1474,7 +1482,7 @@
         requestTimeoutMs: 150000,
         toolFilter: { include: ["search", "streams", "play", "seek", "subtitles", "stop",
           "episodes", "status", "pause", "resume", "volume", "audio_track", "fullscreen",
-          "projector"] },
+          "projector", "speakers", "speaker_use", "speaker_pair", "speaker_forget"] },
       },
     },
   },

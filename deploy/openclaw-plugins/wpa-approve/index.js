@@ -134,6 +134,33 @@ const GATED = {
     timeoutMs: 120_000,
     describe: deployDescribe,
   },
+
+  // NVB-114 (pi-cinema #33). Pairing bonds a Bluetooth device to the Pi, and in the
+  // family room anyone, or a prompt injected through a stream label or a device
+  // name, can ask for it. The prompt goes to the owner (approvals.plugin targets).
+  // The description is fixed text, never `params`: the only argument is an opaque
+  // `s1`-style handle, and anything derived from the call is model-controlled.
+  // cinemad already refuses non-speakers and PIN pairing; this is the human check.
+  cinema__speaker_pair: {
+    title: "Pair a Bluetooth speaker with the Pi",
+    severity: "critical",  // the only value verified on hardware (NVB-16)
+    warning: "Bonds a new device to the Pi. Only approve if you asked for this speaker.",
+    agents: ["family"],
+    allowedDecisions: ["allow-once", "deny"],
+    timeoutMs: 120_000,
+    describe: () =>
+      "The cinema agent wants to pair a speaker found by a scan, then send the film's " +
+      "sound to it. The speaker must be in pairing mode.",
+  },
+  cinema__speaker_forget: {
+    title: "Unpair a Bluetooth speaker from the Pi",
+    severity: "critical",  // the only value verified on hardware (NVB-16)
+    warning: "Using it again needs a new pairing, with a button press on the speaker.",
+    agents: ["family"],
+    allowedDecisions: ["allow-once", "deny"],
+    timeoutMs: 120_000,
+    describe: () => "The cinema agent wants to remove a paired speaker.",
+  },
 };
 
 export default definePluginEntry({

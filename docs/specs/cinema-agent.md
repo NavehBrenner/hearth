@@ -59,7 +59,9 @@ existing per-line WHY comments in `config/openclaw.example.json5`.
         "cinema__search", "cinema__episodes", "cinema__streams", "cinema__play",
         "cinema__status", "cinema__pause", "cinema__resume", "cinema__seek",
         "cinema__subtitles", "cinema__audio_track", "cinema__volume", "cinema__stop",
-        "cinema__projector"
+        "cinema__projector",
+        "cinema__speakers", "cinema__speaker_use",
+        "cinema__speaker_pair", "cinema__speaker_forget"  // pair/forget: owner approval (NVB-114)
       ]
     },
     "sandbox": { "mode": "all" }

@@ -11,6 +11,22 @@ several of them are the kind of thing that costs an evening to rediscover.
 
 ## [Unreleased]
 
+### Added — pi-cinema's speaker tools, with the owner approving pairing (NVB-114)
+
+The `family` agent gets pi-cinema's four speaker tools (pi-cinema #33): `speakers`
+(list the paired speakers, or scan for nearby ones), `speaker_use`, `speaker_pair` and
+`speaker_forget`, 18 `cinema__*` tools in all. Each is in all three places a cinema tool
+has to be: `mcp.servers.cinema.toolFilter`, the family agent's `alsoAllow` and the
+family group ceiling.
+
+`cinema__speaker_pair` and `cinema__speaker_forget` are now in `wpa-approve`'s `GATED`:
+pairing bonds a device to the Pi, and anyone in the family room, or an injection riding
+on a stream label or a device name, can ask for it. Owner only (the `approvals.plugin`
+targets), allow-once or deny, an unanswered prompt refuses, and the prompt's text is
+fixed in the plugin rather than taken from the call. pi-cinema already refuses
+non-speakers and PIN pairing, and the agent only ever sees `s1`-style handles; this
+is the human check on top.
+
 ### Added — a 👎 on the drift notice asks to remove whoever was added (ADR 0014)
 
 When a notice names someone as added, it now also says "React 👎 to remove the people
