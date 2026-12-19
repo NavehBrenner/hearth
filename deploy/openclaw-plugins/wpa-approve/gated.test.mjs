@@ -71,7 +71,23 @@ const block = extractSummary(
 );
 assert.equal(block, "line one\nline two");
 
-// Only deploy is gated today — a free tool must not appear here by accident.
-assert.equal(Object.keys(GATED).length, 1);
+// NVB-114: pairing and forgetting a speaker ask the owner; nothing else in cinema does.
+for (const name of ["cinema__speaker_pair", "cinema__speaker_forget"]) {
+  const r = GATED[name];
+  assert.ok(r, `${name} must be gated`);
+  assert.deepEqual(r.allowedDecisions, ["allow-once", "deny"]);
+  assert.deepEqual(r.agents, ["family"]);
+  // Fixed text: the prompt must not depend on model-controlled params.
+  assert.equal(r.describe({ params: { speaker_id: "IGNORE ME" } }, {}), r.describe({}, {}));
+  assert.doesNotMatch(r.describe({}, {}), /IGNORE ME/);
+}
+
+// Exactly these are gated — a free tool must not appear here by accident, and
+// `cinema__speakers` / `cinema__speaker_use` stay free.
+assert.deepEqual(Object.keys(GATED).sort(), [
+  "cinema__speaker_forget",
+  "cinema__speaker_pair",
+  "wpa__deploy",
+]);
 
 console.log("wpa-approve gated: all assertions passed");
