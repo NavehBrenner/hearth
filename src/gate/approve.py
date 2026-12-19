@@ -25,6 +25,12 @@ consumed, so a bad request cannot become a retry loop.
 may command the assistant in *any* allowlisted group — and widening it stays a human
 decision. The confirmation says when a newly pinned member is not in it.
 
+A 👎 on the same notice asks for the opposite: remove the people that notice named
+as added. Same re-checks, and then the one fact the gate cannot know — whether the
+assistant is an admin of the group. It is not by default, and making it one is the
+owner's choice (ADR 0014). If it is not, nothing is sent to the group and the owner is
+told to remove them in Signal. It never removes anyone pinned, the owner, or itself.
+
 Logs carry labels and counts, never identifiers or numbers (threat model R4). The
 message to the owner may name them; it goes to the owner's own conversation.
 
@@ -54,15 +60,22 @@ from pathlib import Path
 from gate.signal import (
     DEFAULT_CONFIG,
     MAX_ENTRY_BYTES,
+    PIN,
+    REMOVE,
     Config,
+    Conversation,
     _field,
     _live,
+    _who,
     load_config,
 )
 
 APPROVALS = Path("/var/lib/wpa-gate/approvals")
 OUTBOX = Path("/var/lib/wpa-gate/outbox")
 OPENCLAW = Path("/var/lib/openclaw/.openclaw/openclaw.json")
+# signal-cli's own environment file: the assistant's number, which is how this
+# process recognises itself in a group's admin list (the daemon has no "who am I").
+SIGNAL_ENV = Path("/etc/wpa-signal.env")
 GATE_UNIT = "wpa-gate.service"
 GATE_USER = "wpa-gate"
 CONFIG_GROUP = "wpa-config"
@@ -82,6 +95,19 @@ class Approval:
     group: str
     members: frozenset[str]
     approved_by: str
+    action: str = PIN
+
+
+@dataclass(frozen=True)
+class GroupState:
+    """One group as the daemon reports it: who is in it, and who administers it.
+
+    `admins` holds every identifier the daemon gave for an admin — uuid and number —
+    from both the `admins` list and members flagged `isAdmin`.
+    """
+
+    roster: Roster
+    admins: frozenset[str]
 
 
 def _log(message: str) -> None:
@@ -109,6 +135,11 @@ def read_approval(path: Path) -> Approval | str:
     group = _field(entry, "group")
     members = _field(entry, "members")
     approved_by = _field(entry, "approved_by")
+    action = _field(entry, "action")
+    if action is None:
+        action = PIN  # a file written before 👎 existed
+    if action not in (PIN, REMOVE):
+        return "malformed"
     if not (
         isinstance(label, str)
         and isinstance(group, str)
@@ -123,17 +154,23 @@ def read_approval(path: Path) -> Approval | str:
         group=group,
         members=frozenset(member for member in members if isinstance(member, str)),
         approved_by=approved_by,
+        action=action,
     )
 
 
-def ask_daemon(socket_path: Path) -> dict[str, Roster | None]:
-    """`listGroups`, asked by this process rather than taken from the gate's word."""
+def _call(
+    socket_path: Path, request_id: str, method: str, params: dict[str, object] | None = None
+) -> object:
+    """One JSON-RPC request to the daemon, and its reply (None if none came)."""
+    request: dict[str, object] = {"jsonrpc": "2.0", "id": request_id, "method": method}
+    if params is not None:
+        request["params"] = params
     conn = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     conn.settimeout(LIST_TIMEOUT_SECONDS)
     deadline = time.monotonic() + LIST_TIMEOUT_SECONDS
     try:
         conn.connect(str(socket_path))
-        conn.sendall(b'{"jsonrpc":"2.0","id":"pin-approved","method":"listGroups"}\n')
+        conn.sendall((json.dumps(request) + "\n").encode())
         for line in conn.makefile("rb"):
             if time.monotonic() > deadline:
                 break
@@ -141,11 +178,80 @@ def ask_daemon(socket_path: Path) -> dict[str, Roster | None]:
                 reply: object = json.loads(line)
             except (json.JSONDecodeError, UnicodeDecodeError):
                 continue
-            if _field(reply, "id") == "pin-approved":
-                return _live(reply)  # the daemon broadcasts inbound traffic too
+            if _field(reply, "id") == request_id:
+                return reply  # the daemon broadcasts inbound traffic too
     finally:
         conn.close()
-    return {}
+    return None
+
+
+def ask_daemon(socket_path: Path) -> dict[str, Roster | None]:
+    """`listGroups`, asked by this process rather than taken from the gate's word."""
+    reply = _call(socket_path, "pin-approved", "listGroups")
+    return {} if reply is None else _live(reply)
+
+
+def _admins(group: object) -> frozenset[str]:
+    found: set[str] = set()
+    admins = _field(group, "admins")
+    members = _field(group, "members")
+    entries = (admins if isinstance(admins, list) else []) + [
+        member
+        for member in (members if isinstance(members, list) else [])
+        if _field(member, "isAdmin") is True
+    ]
+    for entry in entries:
+        for key in ("uuid", "number"):
+            value = _field(entry, key)
+            if isinstance(value, str) and value:
+                found.add(value)
+    return frozenset(found)
+
+
+def ask_group(socket_path: Path, group: str) -> GroupState | None:
+    """One group's members and admins, or None if the daemon does not list it."""
+    reply = _call(socket_path, "remove-check", "listGroups")
+    roster = None if reply is None else _live(reply).get(group)
+    if roster is None:
+        return None
+    result = _field(reply, "result")
+    entry = next(
+        (
+            item
+            for item in (result if isinstance(result, list) else [])
+            if _field(item, "id") == group
+        ),
+        None,
+    )
+    return GroupState(roster=roster, admins=_admins(entry))
+
+
+def evict(socket_path: Path, group: str, members: list[str]) -> str | None:
+    """`updateGroup --remove-member`. None on success, else what went wrong."""
+    reply = _call(
+        socket_path, "remove-members", "updateGroup", {"groupId": group, "removeMember": members}
+    )
+    if reply is None:
+        return "signal-cli did not answer"
+    error = _field(reply, "error")
+    if error is not None:
+        message = _field(error, "message")
+        return message if isinstance(message, str) else "signal-cli refused"
+    return None
+
+
+def assistant_number(env: Path) -> str | None:
+    """`ASSISTANT_NUMBER` from signal-cli's environment file, or None."""
+    try:
+        text = env.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+    for line in text.splitlines():
+        key, _, value = line.strip().partition("=")
+        if key.strip() == "ASSISTANT_NUMBER":
+            value = value.strip().strip("'\"")
+            return value or None
+    return None
 
 
 def repin(text: str, label: str, members: frozenset[str]) -> str:
@@ -341,6 +447,98 @@ def apply(
     return "\n".join(lines)
 
 
+def _list(people: list[str], roster: Roster) -> str:
+    return ", ".join(_who(member, roster.get(member)) for member in people)
+
+
+def remove(
+    approval: Approval,
+    *,
+    config_path: Path,
+    inspect: Callable[[Path, str], GroupState | None],
+    evict: Callable[[Path, str, list[str]], str | None],
+    assistant: str | None,
+) -> str:
+    """Remove the people a 👎'd notice named as added. Returns the owner's message.
+
+    Removes only members who are in the approved set and not pinned, never the owner
+    or the assistant — and only when the assistant is a group admin. Raises nothing.
+    """
+    label = approval.label
+    try:
+        config = load_config(config_path)
+    except (OSError, ValueError) as exc:
+        _log(f"{label}: live config does not load")
+        return f"{label}: nobody removed — the live config does not load ({exc})."
+    conversation: Conversation | None = config.by_label.get(label)
+    if conversation is None or not conversation.is_group or conversation.id != approval.group:
+        _log(f"{label}: removal names no such group")
+        return f"{label}: nobody removed — the request does not name a group in the config."
+
+    try:
+        state = inspect(config.socket, approval.group)
+    except OSError:
+        _log(f"{label}: daemon did not answer")
+        return f"{label}: nobody removed — signal-cli did not answer, so the room could not be re-checked."
+    if state is None or frozenset(state.roster) != approval.members:
+        _log(f"{label}: room changed since the notice")
+        return (
+            f"{label}: nobody removed — the group changed again after that notice. "
+            f"Wait for the new notice and react to that one."
+        )
+    roster = state.roster
+
+    owner: set[str] = set()
+    if config.notify is not None:
+        owner = set(config.by_label[config.notify].senders)
+    itself = {member for member, number in roster.items() if assistant and number == assistant}
+    protected = conversation.members | owner | itself
+    targets = sorted(approval.members - protected)
+    pinned = len(conversation.members)
+    if not targets:
+        _log(f"{label}: removal requested, nobody added")
+        return (
+            f"{label}: nobody to remove — that notice added nobody, it only showed people "
+            f"leaving. The room stays blocked; react 👍 to the notice to pin it as it is."
+        )
+    yourself = (
+        f"Remove them in Signal yourself; the room works again once it is back to its "
+        f"{pinned} pinned members."
+    )
+    if assistant is None:
+        _log(f"{label}: removal refused, assistant number unknown")
+        return (
+            f"{label}: I could not tell whether I am an admin of this group (my own number "
+            f"is unreadable), so I removed nobody: {_list(targets, roster)}. {yourself}"
+        )
+    if not (({assistant} | itself) & state.admins):
+        _log(f"{label}: removal refused, assistant is not a group admin")
+        return (
+            f"{label}: I am not an admin of this group, so I cannot remove "
+            f"{_list(targets, roster)}. {yourself}"
+        )
+
+    try:
+        failure = evict(config.socket, approval.group, targets)
+    except OSError as exc:
+        failure = f"signal-cli did not answer ({exc})"
+    if failure is not None:
+        _log(f"{label}: removal failed")
+        return f"{label}: removing {_list(targets, roster)} failed ({failure}). {yourself}"
+    _log(f"{label}: removed {len(targets)} member(s), requested by {approval.approved_by}")
+
+    try:
+        after = inspect(config.socket, approval.group)
+    except OSError:
+        after = None
+    if after is not None and frozenset(after.roster) == conversation.members:
+        return f"{label}: removed {_list(targets, roster)}, the room works again."
+    return (
+        f"{label}: removed {_list(targets, roster)}, but the group still differs from its "
+        f"{pinned} pinned members, so it stays blocked. A new notice will follow."
+    )
+
+
 def tell_owner(config_path: Path, outbox: Path, message: str, *, owned: bool) -> bool:
     """Queue a message to the `notify` conversation through the gate's outbox."""
     try:
@@ -379,6 +577,14 @@ def main(argv: list[str] | None = None) -> int:
         if isinstance(parsed, str):
             _log(f"refused approval file: {parsed}")
             message = f"A membership approval was refused: the request file was {parsed}."
+        elif parsed.action == REMOVE:
+            message = remove(
+                parsed,
+                config_path=config_path,
+                inspect=ask_group,
+                evict=evict,
+                assistant=assistant_number(SIGNAL_ENV),
+            )
         else:
             message = apply(
                 parsed,

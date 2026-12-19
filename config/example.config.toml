@@ -42,6 +42,9 @@ socket = "/run/wpa-signal/socket"
 # this conversation pins the room as the notice described it: `wpa-pin-approved`
 # re-checks the room with signal-cli and rewrites that room's `members` line here
 # (ADR 0014). Command rights in groups (`groupAllowFrom`) are not touched by it.
+# A 👎 asks for the people it named as added to be removed instead. That only happens
+# if the assistant is an admin of the group; otherwise the reply says so, and the
+# owner removes them in Signal.
 # notify = "owner-1to1"
 
 # ---------------------------------------------------------------------------

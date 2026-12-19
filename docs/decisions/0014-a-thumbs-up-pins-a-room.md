@@ -72,10 +72,10 @@ Two processes, because the [ADR 0006](0006-two-process-privilege-split.md) split
   quietly be the second. The confirmation says when a newly pinned member is missing
   from it, in both forms where they share a number (AGENTS.md, "two allowlists guard
   Signal").
-- **👎 does not remove anyone.** Removing a member needs the assistant to be a group
-  admin, and an admin assistant can be made to reshape the room by anything that reaches
-  signal-cli, which includes the OpenClaw gateway. No reaction, or 👎, leaves the room
-  refused. That is the behaviour before this ADR, now with a name attached.
+- **It does not make the assistant a group admin.** Removing a member needs admin, and
+  an admin assistant can be made to reshape the room by anything that reaches
+  signal-cli, which includes the OpenClaw gateway. A 👎 asks for removal (see the
+  amendment below), but whether that can happen stays the owner's choice in Signal.
 - **Pending notices live in memory only.** A gate restart re-reads the groups and
   announces again, so a lost proposal costs one more notice, not a stale approval.
 
@@ -92,6 +92,34 @@ The gate gains no privilege. The applier is root, and parses a file only the gat
 write (`/var/lib/wpa-gate` is `wpa-gate 0700`), with every field re-checked against the
 config and the daemon.
 
+## Amendment 2026-12-19 — a 👎 asks for whoever was added to be removed
+
+The owner asked for the "no" answer to be as quick as the "yes". So a 👎 on the same
+notice is accepted under **exactly** the conditions above. Only the emoji differs, and
+the request file carries `"action": "remove"`. When a notice names someone as added, it
+says so: "React 👎 to remove the people added".
+
+`gate.approve` treats it as a request too. It asks signal-cli itself for the group's
+members and admins, and:
+
+- removes nobody unless the live set still equals the one the notice showed;
+- removes only people in that set who are **not pinned**, and never a sender of the
+  `notify` conversation (the owner) or the assistant itself;
+- removes nobody unless the assistant is an admin of the group. The daemon has no "who
+  am I" call (`listAccounts` is not available in single-account mode), so it recognises
+  itself by `ASSISTANT_NUMBER` from `/etc/wpa-signal.env`, matched against the admin
+  entries and the roster;
+- otherwise removes with `updateGroup` (`removeMember`), lists the group again, and says
+  whether the room is back to its pinned members.
+
+When the assistant is not an admin, which is the default, the reply names the people
+and says to remove them in Signal. Once they are gone, the gate clears the refusal on
+its own, because the live set equals the pinned one again.
+
+This does not change the threat model above. The gate gains nothing. The new authority
+is one that exists only if the owner makes the assistant an admin in Signal, and that
+choice, not this code, is what widens what signal-cli can do to the room.
+
 ## Verification
 
 - `tests/test_membership_approval.py`: the notice text, every refusal above, the
@@ -100,3 +128,8 @@ config and the daemon.
 - **Still to do on hardware:** a real add to the family room, the named notice
   arriving, a 👍 on it, the gate coming back with the new member count, and the
   confirmation arriving. Record the result in the changelog.
+- **👎, verified read-only on hardware (2026-12-19):** signal-cli 0.14.7 reports
+  `admins` as `[{number, uuid}]` and flags members `isAdmin`; the family room's only
+  admin is the owner. **Still to do:** a real add, a 👎, and the "not an admin" reply
+  arriving. The removal itself is tested against a fake daemon only, and is verifiable
+  on hardware only if the assistant is made an admin.
