@@ -19,7 +19,17 @@ from pathlib import Path
 import pytest
 
 from gate import approve
-from gate.approve import Approval, apply, not_commanders, read_approval, repin, tell_owner
+from gate.approve import (
+    Approval,
+    GroupState,
+    apply,
+    assistant_number,
+    not_commanders,
+    read_approval,
+    remove,
+    repin,
+    tell_owner,
+)
 from gate.signal import (
     Config,
     Membership,
@@ -128,6 +138,13 @@ def test_the_notice_names_who_arrived_with_their_number(config: Config) -> None:
     assert pinnable
     assert f"Added: {STRANGER_NUMBER} ({STRANGER_UUID})" in text
     assert "React \U0001f44d" in text
+    assert "React \U0001f44e to remove the people added." in text
+
+
+def test_a_notice_with_only_departures_offers_no_removal(config: Config) -> None:
+    roster: dict[str, str | None] = {uuid: None for uuid in PINNED if uuid != DAD_UUID}
+    text, _ = notice(config.by_label["family"], roster)
+    assert "\U0001f44e" not in text
 
 
 def test_a_hidden_number_is_said_rather_than_left_blank(config: Config) -> None:
@@ -199,7 +216,8 @@ def test_a_thumbs_up_from_the_owner_on_the_notice_approves_that_room(
     membership = _announced(config, pair[0])
     approved = approval(_thumbs(), config, membership)
     assert isinstance(approved, tuple)
-    proposal, sender = approved
+    proposal, sender, action = approved
+    assert action == "pin"
     assert proposal.members == frozenset(PINNED + [STRANGER_UUID])
     assert sender.name == "owner"
 
@@ -215,11 +233,13 @@ def test_a_skin_tone_is_the_same_thumb(
     ("change", "reason"),
     [
         ({"isRemove": True}, "approval: not a reaction"),
-        ({"emoji": "\U0001f44e"}, "approval: emoji"),
         ({"emoji": "\U0001f44d\u2764"}, "approval: emoji"),
+        ({"emoji": "\U0001f44e\u2764"}, "approval: emoji"),
+        ({"emoji": "\u2764"}, "approval: emoji"),
+        ({"emoji": "\U0001f44e", "isRemove": True}, "approval: not a reaction"),
     ],
 )
-def test_anything_but_a_thumbs_up_is_refused(
+def test_anything_but_a_thumb_is_refused(
     config: Config,
     pair: tuple[socket.socket, socket.socket],
     change: dict[str, object],
@@ -294,6 +314,7 @@ def test_an_approval_is_written_for_the_applier_and_nothing_else_changes(
         "members": sorted(PINNED + [STRANGER_UUID]),
         "approved_by": "owner",
         "notice": NOTICE_TS,
+        "action": "pin",
     }
     assert not commands.exists(), "an approval is not a command"
     assert config_path.read_text(encoding="utf-8") == before
@@ -301,6 +322,57 @@ def test_an_approval_is_written_for_the_applier_and_nothing_else_changes(
     logged = capsys.readouterr().err
     assert "approved membership: family (5 members) by owner" in logged
     assert STRANGER_UUID not in logged
+
+
+@pytest.mark.parametrize("emoji", ["\U0001f44e", "\U0001f44e\U0001f3fe"])
+def test_a_thumbs_down_from_the_owner_asks_for_removal(
+    config: Config, pair: tuple[socket.socket, socket.socket], emoji: str
+) -> None:
+    membership = _announced(config, pair[0])
+    approved = approval(_thumbs(emoji=emoji), config, membership)
+    assert isinstance(approved, tuple)
+    proposal, sender, action = approved
+    assert action == "remove"
+    assert proposal.members == frozenset(PINNED + [STRANGER_UUID])
+    assert sender.name == "owner"
+
+
+def test_a_thumbs_down_passes_the_same_checks_as_a_thumbs_up(
+    config: Config, pair: tuple[socket.socket, socket.socket]
+) -> None:
+    membership = _announced(config, pair[0])
+    in_group = _thumbs(emoji="\U0001f44e")
+    assert isinstance(in_group, dict)
+    in_group["params"]["envelope"]["dataMessage"]["groupInfo"] = {"groupId": GROUP_ID}
+    assert approval(in_group, config, membership) == "approval: conversation"
+    forged = _thumbs(emoji="\U0001f44e")
+    assert isinstance(forged, dict)
+    forged["params"]["envelope"]["sourceUuid"] = STRANGER_UUID
+    forged["params"]["envelope"]["sourceNumber"] = STRANGER_NUMBER
+    forged["params"]["envelope"]["source"] = STRANGER_NUMBER
+    assert approval(forged, config, membership) == "approval: conversation"
+    membership.live[GROUP_ID] = frozenset(PINNED)
+    assert approval(_thumbs(emoji="\U0001f44e"), config, membership) == "approval: stale"
+
+
+def test_a_removal_request_is_written_and_logged_without_names(
+    config: Config,
+    tmp_path: Path,
+    pair: tuple[socket.socket, socket.socket],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    ours, _ = pair
+    membership = _announced(config, ours)
+    approvals = tmp_path / "approvals"
+    raw = json.dumps(_thumbs(emoji="\U0001f44e")).encode()
+    _handle(raw, ours, config, tmp_path / "c.jsonl", tmp_path / "s.jsonl", {}, {}, {},
+            membership, approvals)
+    written = json.loads((approvals / "family.json").read_text(encoding="utf-8"))
+    assert written["action"] == "remove"
+    assert membership.pending == {}
+    logged = capsys.readouterr().err
+    assert "removal requested: family by owner" in logged
+    assert STRANGER_UUID not in logged and STRANGER_NUMBER not in logged
 
 
 # --- The applier --------------------------------------------------------------------
@@ -465,3 +537,168 @@ def test_every_approval_file_is_consumed_even_a_bad_one(
     assert list(approvals.iterdir()) == []
     [entry] = list((tmp_path / "outbox" / "owner").glob("*.json"))
     assert "refused" in entry.read_text(encoding="utf-8")
+
+
+# --- The applier, on a thumbs-down ---------------------------------------------------
+
+ASSISTANT_NUMBER = "+15555550100"
+
+
+class Group:
+    """A fake daemon for one group: what listGroups says, and what updateGroup did."""
+
+    def __init__(
+        self, members: list[str], admins: list[str], *, failure: str | None = None
+    ) -> None:
+        self.members = list(members)
+        self.admins = frozenset(admins)
+        self.failure = failure
+        self.evicted: list[list[str]] = []
+
+    def inspect(self, _: Path, group: str) -> GroupState | None:
+        if group != GROUP_ID:
+            return None
+        numbers = {STRANGER_UUID: STRANGER_NUMBER, ASSISTANT_UUID: ASSISTANT_NUMBER}
+        return GroupState(
+            roster={uuid: numbers.get(uuid) for uuid in self.members}, admins=self.admins
+        )
+
+    def evict(self, _: Path, group: str, members: list[str]) -> str | None:
+        assert group == GROUP_ID
+        self.evicted.append(members)
+        if self.failure is not None:
+            return self.failure
+        self.members = [uuid for uuid in self.members if uuid not in members]
+        return None
+
+
+def _rejection(members: list[str] | None = None) -> Approval:
+    return Approval(
+        label="family",
+        group=GROUP_ID,
+        members=frozenset(PINNED + [STRANGER_UUID] if members is None else members),
+        approved_by="owner",
+        action="remove",
+    )
+
+
+def _remove(config_path: Path, group: Group, rejection: Approval | None = None,
+            assistant: str | None = ASSISTANT_NUMBER) -> str:
+    return remove(
+        rejection or _rejection(),
+        config_path=config_path,
+        inspect=group.inspect,
+        evict=group.evict,
+        assistant=assistant,
+    )
+
+
+def test_not_an_admin_says_so_and_removes_nobody(
+    config_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    group = Group(PINNED + [STRANGER_UUID], admins=[OWNER_UUID])
+    message = _remove(config_path, group)
+    assert group.evicted == []
+    assert message.startswith("family: I am not an admin of this group, so I cannot remove")
+    assert f"{STRANGER_NUMBER} ({STRANGER_UUID})" in message
+    assert "Remove them in Signal yourself" in message
+    assert "4 pinned members" in message
+    logged = capsys.readouterr().err
+    assert STRANGER_UUID not in logged and STRANGER_NUMBER not in logged
+
+
+@pytest.mark.parametrize("admin", [ASSISTANT_UUID, ASSISTANT_NUMBER])
+def test_an_admin_removes_only_who_was_added_and_the_room_works_again(
+    config_path: Path, admin: str
+) -> None:
+    group = Group(PINNED + [STRANGER_UUID], admins=[OWNER_UUID, admin])
+    message = _remove(config_path, group)
+    assert group.evicted == [[STRANGER_UUID]]
+    assert message == f"family: removed {STRANGER_NUMBER} ({STRANGER_UUID}), the room works again."
+
+
+def test_a_failed_removal_is_reported(config_path: Path) -> None:
+    group = Group(PINNED + [STRANGER_UUID], admins=[ASSISTANT_UUID], failure="not permitted")
+    message = _remove(config_path, group)
+    assert "failed (not permitted)" in message
+    assert "Remove them in Signal yourself" in message
+
+
+def test_a_room_still_different_after_removal_stays_blocked(config_path: Path) -> None:
+    """Someone pinned also left: removing the newcomer does not make it the pinned room."""
+    present = [uuid for uuid in PINNED if uuid != DAD_UUID] + [STRANGER_UUID]
+    group = Group(present, admins=[ASSISTANT_UUID])
+    message = _remove(config_path, group, _rejection(present))
+    assert group.evicted == [[STRANGER_UUID]]
+    assert "stays blocked" in message
+
+
+def test_nobody_pinned_the_owner_or_the_assistant_is_ever_removed(config_path: Path) -> None:
+    group = Group(PINNED, admins=[ASSISTANT_UUID])
+    message = _remove(config_path, group, _rejection(PINNED))
+    assert group.evicted == []
+    assert message.startswith("family: nobody to remove")
+
+
+def test_a_departure_only_notice_has_nobody_to_remove(config_path: Path) -> None:
+    present = [uuid for uuid in PINNED if uuid != DAD_UUID]
+    group = Group(present, admins=[ASSISTANT_UUID])
+    message = _remove(config_path, group, _rejection(present))
+    assert group.evicted == []
+    assert "nobody to remove" in message
+
+
+def test_a_room_that_changed_since_the_notice_removes_nobody(config_path: Path) -> None:
+    group = Group(PINNED + [STRANGER_UUID, "55555555-5555-4555-8555-555555555555"],
+                  admins=[ASSISTANT_UUID])
+    message = _remove(config_path, group)
+    assert group.evicted == []
+    assert "changed again" in message
+
+
+def test_without_its_own_number_it_cannot_tell_and_removes_nobody(config_path: Path) -> None:
+    group = Group(PINNED + [STRANGER_UUID], admins=[ASSISTANT_UUID])
+    message = _remove(config_path, group, assistant=None)
+    assert group.evicted == []
+    assert "could not tell whether I am an admin" in message
+
+
+def test_the_assistant_number_is_read_from_the_signal_env(tmp_path: Path) -> None:
+    env = tmp_path / "wpa-signal.env"
+    env.write_text("# comment\nASSISTANT_NUMBER=\"+15555550100\"\nOTHER=x\n")
+    assert assistant_number(env) == "+15555550100"
+    assert assistant_number(tmp_path / "missing.env") is None
+
+
+def test_an_action_that_is_neither_is_refused(tmp_path: Path) -> None:
+    path = tmp_path / "family.json"
+    entry = {"label": "family", "group": GROUP_ID, "members": PINNED, "approved_by": "owner"}
+    path.write_text(json.dumps({**entry, "action": "ban"}))
+    assert read_approval(path) == "malformed"
+    path.write_text(json.dumps(entry))
+    parsed = read_approval(path)
+    assert isinstance(parsed, Approval) and parsed.action == "pin"
+    path.write_text(json.dumps({**entry, "action": "remove"}))
+    parsed = read_approval(path)
+    assert isinstance(parsed, Approval) and parsed.action == "remove"
+
+
+def test_admins_are_read_from_both_places_the_daemon_puts_them() -> None:
+    reply = {
+        "jsonrpc": "2.0",
+        "id": "remove-check",
+        "result": [
+            {
+                "id": GROUP_ID,
+                "isMember": True,
+                "members": [
+                    {"uuid": OWNER_UUID, "number": None, "isAdmin": False},
+                    {"uuid": ASSISTANT_UUID, "number": ASSISTANT_NUMBER, "isAdmin": True},
+                ],
+                "admins": [{"uuid": OWNER_UUID, "number": "+15555550111"}],
+            }
+        ],
+    }
+    assert approve._admins(reply["result"][0]) == frozenset(
+        {OWNER_UUID, "+15555550111", ASSISTANT_UUID, ASSISTANT_NUMBER}
+    )

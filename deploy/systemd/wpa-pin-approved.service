@@ -1,5 +1,5 @@
 [Unit]
-Description=Pin a group membership the owner approved, then restart the gate (ADR 0014)
+Description=Act on the owner's thumbs-up (pin the room) or thumbs-down (remove who was added) on a drift notice (ADR 0014)
 Documentation=https://github.com/NavehBrenner/hearth/blob/main/docs/decisions/0014-a-thumbs-up-pins-a-room.md
 
 [Service]
@@ -10,6 +10,8 @@ Type=oneshot
 # unless that is exactly what the owner approved, and it changes one members line or
 # nothing. That is the ADR 0006 split holding — the process parsing Signal traffic
 # stays unprivileged, and this one parses a file only the gate can write.
+# For a 👎 it also reads ASSISTANT_NUMBER from /etc/wpa-signal.env to tell whether
+# the assistant is a group admin, and removes nobody unless it is.
 WorkingDirectory=/opt/wpa
 Environment=PYTHONPATH=/opt/wpa/src PYTHONDONTWRITEBYTECODE=1
 ExecStart=/usr/bin/python3 -m gate.approve /opt/wpa/config/config.toml

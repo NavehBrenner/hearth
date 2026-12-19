@@ -11,6 +11,30 @@ several of them are the kind of thing that costs an evening to rediscover.
 
 ## [Unreleased]
 
+### Added — a 👎 on the drift notice asks to remove whoever was added (ADR 0014)
+
+When a notice names someone as added, it now also says "React 👎 to remove the people
+added". A 👎 passes exactly the checks a 👍 does (the owner, in the `notify`
+conversation, on that notice, while the room is still as it described) and is written
+as a `"action": "remove"` request for `wpa-pin-approved`.
+
+The applier re-asks signal-cli for the group's members **and admins**. It removes only
+people in the notice who are not pinned, never the owner or the assistant, and only if
+the assistant is an admin of the group, which it recognises by `ASSISTANT_NUMBER` from
+`/etc/wpa-signal.env`. When it is not an admin (the default, and the family room
+today), it removes nobody and replies "I am not an admin of this group, so I cannot
+remove … Remove them in Signal yourself". Once the room is back to its pinned members,
+the gate clears the refusal by itself.
+
+**Verified on hardware (2026-12-19), read-only:** signal-cli 0.14.7's `listGroups`
+reports `admins` as `[{number, uuid}]` and flags members with `isAdmin`. The family
+room has one admin, the owner, and the assistant is not one.
+
+**Not verified on hardware:** the actual removal (`updateGroup` with `removeMember`).
+It runs only if the assistant is made a group admin, which is the owner's call and
+widens what anything reaching signal-cli can do to the room. Tests cover it against a
+fake daemon. The not-admin reply can be checked for real with an add and a 👎.
+
 ### Added — the drift notice names who changed, and a 👍 pins the room (ADR 0014)
 
 The membership-drift notice used to say only `family: membership changed, commands
@@ -34,7 +58,8 @@ fine from a laptop and miserable from a phone.
   rights, a separate grant from room membership. The confirmation names any newly
   pinned member still missing from it, in both forms where a number is shared.
 - 👎 does not remove anyone. That would need the assistant to be a group admin, which
-  anything reaching signal-cli could then use.
+  anything reaching signal-cli could then use. (Superseded the next day: a 👎 now asks,
+  and the applier removes only if the assistant is an admin; see above.)
 
 **Not yet verified on hardware.** Verify it with a real add, then a 👍, then confirm the
 gate comes back with the new count; record the outcome here.

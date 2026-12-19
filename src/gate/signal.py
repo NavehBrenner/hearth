@@ -922,9 +922,25 @@ def _drifted(response: object, config: Config) -> frozenset[str]:
 # matched to the notice by the timestamp the daemon returned for it, never to "the
 # latest notice", which is ADR 0008's argument against newest-wins (ADR 0014).
 APPROVE_EMOJI = "\U0001f44d"
+# A 👎 on the same notice asks for the people it named as added to be removed. Same
+# checks as a 👍; the applier decides whether it can (it must be a group admin).
+REMOVE_EMOJI = "\U0001f44e"
 # Skin-tone modifiers are the same thumb. Anything else after it is not.
 SKIN_TONES = frozenset(chr(code) for code in range(0x1F3FB, 0x1F400))
 MAX_PROPOSALS = 16
+# What an owner's reaction asks the applier to do (ADR 0014).
+PIN = "pin"
+REMOVE = "remove"
+
+
+def _thumb(emoji: object) -> str | None:
+    """PIN for a 👍, REMOVE for a 👎, skin tone allowed, None for anything else."""
+    if not isinstance(emoji, str):
+        return None
+    for base, action in ((APPROVE_EMOJI, PIN), (REMOVE_EMOJI, REMOVE)):
+        if emoji.startswith(base) and all(char in SKIN_TONES for char in emoji[len(base) :]):
+            return action
+    return None
 
 
 @dataclass(frozen=True)
@@ -967,6 +983,8 @@ def notice(
     lines.extend(f"Added: {_who(member, roster[member])}" for member in added)
     lines.extend(f"Removed: {member}" for member in removed)
     lines.append(f"React {APPROVE_EMOJI} to this message to pin the room as it is now.")
+    if added:
+        lines.append(f"React {REMOVE_EMOJI} to remove the people added.")
     return "\n".join(lines), True
 
 
@@ -1183,8 +1201,12 @@ def _remember_offer(request_id: object, timestamp: int | None, membership: Membe
 
 def approval(
     notification: object, config: Config, membership: Membership
-) -> tuple[Proposal, Sender] | str | None:
-    """A 👍 that pins a room, a reason one was refused, or None if this is not one.
+) -> tuple[Proposal, Sender, str] | str | None:
+    """A 👍 (PIN) or 👎 (REMOVE) on a notice, a reason one was refused, or None.
+
+    Both thumbs pass exactly the same checks; only what the applier is asked to do
+    differs, and a 👎 is still only a request — the applier removes nobody unless the
+    assistant is a group admin and the room is still the one the notice showed.
 
     None means "not a reaction to a notice at all" and the envelope carries on to
     `decide`, which drops it as `no body` exactly as before. A string is a reaction
@@ -1192,7 +1214,7 @@ def approval(
     line. Every condition is a hard refusal (ADR 0014):
 
     * it is a reaction, and not an un-reaction — `isRemove: true` must never count;
-    * it is the approve emoji, skin tone allowed, and nothing else;
+    * it is 👍 or 👎, skin tone allowed, and nothing else;
     * it names the sent timestamp of a notice this process sent and still holds;
     * it arrived in the `notify` conversation, outside any group, from a sender
       listed there — the same pair check `decide` makes, not a looser one;
@@ -1211,12 +1233,8 @@ def approval(
 
     if _field(reaction, "isRemove") is not False:
         return "approval: not a reaction"
-    emoji = _field(reaction, "emoji")
-    if not (
-        isinstance(emoji, str)
-        and emoji.startswith(APPROVE_EMOJI)
-        and all(char in SKIN_TONES for char in emoji[len(APPROVE_EMOJI) :])
-    ):
+    action = _thumb(_field(reaction, "emoji"))
+    if action is None:
         return "approval: emoji"
     if config.notify is None or _field(envelope, "dataMessage", "groupInfo") is not None:
         return "approval: conversation"
@@ -1238,10 +1256,12 @@ def approval(
         return "approval: sender"
     if membership.live.get(proposal.group) != proposal.members:
         return "approval: stale"
-    return proposal, sender
+    return proposal, sender, action
 
 
-def _write_approval(approvals: Path, proposal: Proposal, sender: Sender, notice_ts: int) -> None:
+def _write_approval(
+    approvals: Path, proposal: Proposal, sender: Sender, notice_ts: int, action: str = PIN
+) -> None:
     """Hand an approval to the privileged applier. The gate itself changes nothing.
 
     Write-then-rename into a directory the applier watches, so it never reads half a
@@ -1256,6 +1276,7 @@ def _write_approval(approvals: Path, proposal: Proposal, sender: Sender, notice_
         "members": sorted(proposal.members),
         "approved_by": sender.name,
         "notice": notice_ts,
+        "action": action,
     }
     final = approvals / f"{proposal.label}.json"
     staging = approvals / f".{proposal.label}.json.tmp"
@@ -1412,7 +1433,7 @@ def _handle(
         _log(f"dropped: {approved} ({dropped[approved]} total)")
         return False
     if approved is not None:
-        proposal, sender = approved
+        proposal, sender, action = approved
         notice_ts = _field(notification, "params", "envelope", "dataMessage", "reaction",
                            "targetSentTimestamp")
         membership.pending = {
@@ -1424,12 +1445,15 @@ def _handle(
             _log(f"approved membership: {proposal.label} — nowhere to write it")
             return False
         _write_approval(
-            approvals, proposal, sender, notice_ts if isinstance(notice_ts, int) else 0
+            approvals, proposal, sender, notice_ts if isinstance(notice_ts, int) else 0, action
         )
-        _log(
-            f"approved membership: {proposal.label} ({len(proposal.members)} members) "
-            f"by {sender.name}"
-        )
+        if action == REMOVE:
+            _log(f"removal requested: {proposal.label} by {sender.name}")
+        else:
+            _log(
+                f"approved membership: {proposal.label} ({len(proposal.members)} members) "
+                f"by {sender.name}"
+            )
         return False
 
     verdict = decide(notification, config, membership.refusing)
